@@ -7,12 +7,8 @@ const props = defineProps<{
 }>()
 
 const telemetryType: Record<string, string> = {
-  MANUAL: "手动",
-  HOLD: "停船",
-  AUTO: "自动",
-  GUIDE: "指点",
-  RTL: "返航",
-  LOITER: "留待"
+  MANUAL: "手动", HOLD: "停船", AUTO: "自动", GUIDE: "指点",
+  RTL: "返航", LOITER: "留待"
 }
 
 const fixTypeText = computed(() => {
@@ -27,107 +23,69 @@ const fixTypeText = computed(() => {
 </script>
 
 <template>
-  <div class="telemetry-grid">
-    <div class="tel-cell">
-      <span class="tel-label">横滚</span>
-      <span class="tel-value">{{ telemetry.roll_deg ?? "--" }}°</span>
+  <div class="grid grid-cols-4 gap-1.5">
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">横滚</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.roll_deg ?? "--" }}°</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">俯仰</span>
-      <span class="tel-value">{{ telemetry.pitch_deg ?? "--" }}°</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">俯仰</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.pitch_deg ?? "--" }}°</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">偏航</span>
-      <span class="tel-value">{{ telemetry.yaw_deg ?? "--" }}°</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">偏航</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.yaw_deg ?? "--" }}°</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">航向</span>
-      <span class="tel-value">{{ telemetry.heading?.toFixed(0) ?? "--" }}°</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">航向</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.heading?.toFixed(0) ?? "--" }}°</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">地速</span>
-      <span class="tel-value">{{ telemetry.groundspeed?.toFixed(1) ?? "--" }}</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">地速</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.groundspeed?.toFixed(1) ?? "--" }}</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">高度</span>
-      <span class="tel-value">{{ telemetry.relative_alt ? (telemetry.relative_alt / 1000).toFixed(1) : "--" }}</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">高度</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.relative_alt ? (telemetry.relative_alt / 1000).toFixed(1) : "--" }}</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">电池</span>
-      <span class="tel-value">{{ telemetry.voltage ? (telemetry.voltage / 1000).toFixed(1) : "--" }}V</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">电池</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.voltage ? (telemetry.voltage / 1000).toFixed(1) : "--" }}V</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">电量</span>
-      <span class="tel-value" :class="{ 'text-green-400': (telemetry.battery_remaining ?? 0) > 30, 'text-red-400': (telemetry.battery_remaining ?? 0) <= 30 }">
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">电量</span>
+      <span class="text-[13px] font-semibold font-mono" :class="(telemetry.battery_remaining ?? 0) > 30 ? 'text-green-400' : 'text-red-400'">
         {{ telemetry.battery_remaining ?? "--" }}%
       </span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">GPS</span>
-      <span class="tel-value text-xs">{{ fixTypeText }}</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">GPS</span>
+      <span class="text-[11px] font-semibold text-white/90">{{ fixTypeText }}</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">精度</span>
-      <span class="tel-value">{{ telemetry.eph !== null ? (telemetry.eph / 100).toFixed(1) : "---" }}m</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">精度</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.eph !== null ? (telemetry.eph / 100).toFixed(1) : "---" }}m</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">卫星</span>
-      <span class="tel-value">{{ telemetry.satellites ?? 0 }}</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">卫星</span>
+      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.satellites ?? 0 }}</span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">状态</span>
-      <span class="tel-value" :class="telemetry.armed ? 'text-green-400' : 'text-orange-400'">
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">状态</span>
+      <span class="text-[13px] font-semibold font-mono" :class="telemetry.armed ? 'text-green-400' : 'text-orange-400'">
         {{ telemetry.armed ? "已解锁" : "已锁定" }}
       </span>
     </div>
-    <div class="tel-cell">
-      <span class="tel-label">模式</span>
-      <span class="tel-value text-blue-300">{{ telemetryType[telemetry.mode] ?? telemetry.mode }}</span>
+    <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">模式</span>
+      <span class="text-[13px] font-semibold text-blue-300 font-mono">{{ telemetryType[telemetry.mode] ?? telemetry.mode }}</span>
     </div>
-    <div class="tel-cell col-span-2">
-      <span class="tel-label">位置</span>
-      <span class="tel-value font-mono text-xs">
+    <div class="col-span-3 flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">位置</span>
+      <span class="text-[11px] font-semibold text-white/60 font-mono">
         {{ telemetry.lat ? (telemetry.lat / 1e7).toFixed(6) : "--" }},
         {{ telemetry.lon ? (telemetry.lon / 1e7).toFixed(6) : "--" }}
       </span>
     </div>
   </div>
 </template>
-
-<style scoped>
-.telemetry-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
-.tel-cell {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  min-height: 44px;
-}
-
-.tel-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  color: rgba(255, 255, 255, 0.4);
-  margin-bottom: 2px;
-}
-
-.tel-value {
-  font-size: 14px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  font-family: "SF Mono", "Cascadia Code", "Fira Code", ui-monospace, monospace;
-}
-
-.col-span-2 {
-  grid-column: span 2;
-}
-</style>

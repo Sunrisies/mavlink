@@ -272,9 +272,9 @@ export function useMqtt(
       try {
         const obj = JSON.parse(payload)
         // 根据消息内容判断是航线还是上传消息
-        if (obj.type === "waypoint_download_start" || obj.type === "waypoints_complete" || obj.type === "waypoint") {
+        if (obj.type === "waypoint_download_start" || obj.type === "waypoints_complete" || obj.type === "waypoint" || obj.type === "waypoint_reached" || obj.type === "action_executed" || obj.type === "task_complete") {
           onWaypointMsg(obj)
-        } else if (obj.type === "upload_complete" || obj.type === "clear_complete" || obj.data === "航线写入完成" || typeof obj.seq === "number") {
+        } else if (obj.type === "upload_complete" || obj.type === "clear_complete" || obj.type === "upload_error" || obj.data === "航线写入完成" || typeof obj.seq === "number") {
           onUploadMsg(obj)
         } else {
           // 其他 JSON 消息（遥测数据）

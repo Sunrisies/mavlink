@@ -57,53 +57,39 @@ const waypointsData = computed(() => {
       speed_m_s: wp.speed_m_s !== null ? wp.speed_m_s.toFixed(1) : "--"
     }))
 })
-
 </script>
 
 <template>
-  <div>
+  <div class="flex flex-col flex-1 min-h-0 gap-2">
     <!-- 航线控制栏 -->
-    <div class="section-block">
-      <div class="section-header">
-        <svg class="w-3.5 h-3.5 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div class="rounded-xl bg-white/[0.04] border border-white/[0.06] p-3 flex-shrink-0">
+      <div class="flex items-center gap-2 mb-2.5">
+        <svg class="w-3.5 h-3.5 text-white/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
         </svg>
-        <span>航线控制</span>
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-white/50">航线控制</span>
       </div>
 
       <!-- 类型选择 -->
-      <div class="flex items-center gap-2 mb-3">
-        <span class="text-xs text-white/40">类型</span>
+      <div class="flex items-center gap-2 mb-2.5">
+        <span class="text-[11px] text-white/40 w-8">类型</span>
         <n-select
           :value="routeType"
-          :options="[
-            { label: '纯航线', value: 'route' },
-            { label: '任务航线', value: 'task' }
-          ]"
+          :options="[{ label: '纯航线', value: 'route' }, { label: '任务航线', value: 'task' }]"
           size="small"
-          style="width: 110px"
+          class="flex-1"
           :disabled="missionUpload.active || isFetchRequested"
           @update:value="(val: RouteType) => emit('update:routeType', val)"
         />
       </div>
 
       <!-- 操作按钮 -->
-      <div class="flex gap-1.5 mb-3 flex-wrap">
-        <n-button
-          @click="emit('startFetch')"
-          type="primary"
-          size="small"
-          :disabled="isFetchRequested"
-          :loading="isLoadingWaypoints"
-        >
+      <div class="flex gap-1.5 mb-2.5 flex-wrap">
+        <n-button @click="emit('startFetch')" type="primary" size="small" :disabled="isFetchRequested" :loading="isLoadingWaypoints">
           {{ isFetchRequested ? "等待中" : "读取" }}
         </n-button>
-        <n-button @click="emit('stopFetch')" size="small" :disabled="!isFetchRequested"> 停止 </n-button>
-        <n-button
-          @click="emit('toggleAddMode')"
-          :type="isAddMode ? 'warning' : 'default'"
-          size="small"
-        >
+        <n-button @click="emit('stopFetch')" size="small" :disabled="!isFetchRequested">停止</n-button>
+        <n-button @click="emit('toggleAddMode')" :type="isAddMode ? 'warning' : 'default'" size="small">
           {{ isAddMode ? "停止" : "添加" }}
         </n-button>
         <n-button @click="emit('sendWaypoints')" type="success" size="small" :disabled="missionUpload.active || isFetchRequested">
@@ -119,113 +105,95 @@ const waypointsData = computed(() => {
         :value="missionName"
         placeholder="航线名称"
         size="small"
-        class="mb-3"
+        class="mb-2.5"
         :disabled="missionUpload.active || isFetchRequested"
         @update:value="(val: string) => emit('update:missionName', val)"
       />
 
       <!-- 随机航点 -->
-      <div class="flex items-center gap-1.5 mb-3">
+      <div class="flex items-center gap-1.5 mb-2.5">
         <n-input-number
-          :value="randomWaypointCount"
-          :min="1"
-          :max="500"
-          :precision="0"
-          :step="1"
-          size="small"
-          style="width: 90px"
+          :value="randomWaypointCount" :min="1" :max="500" :precision="0" :step="1"
+          size="small" class="w-24"
           @update:value="(val: number | null) => emit('update:randomWaypointCount', val ?? 10)"
         />
-        <n-button @click="emit('generateRandom')" size="small" type="warning" secondary>
-          随机生成
-        </n-button>
+        <n-button @click="emit('generateRandom')" size="small" type="warning" secondary>随机生成</n-button>
       </div>
 
       <!-- 上传进度 -->
-      <div v-if="missionUpload.active" class="progress-bar mb-2">
-        <div class="progress-fill" :style="{ width: uploadProgress + '%' }"></div>
-        <span class="progress-text">{{ uploadProgress }}%</span>
+      <div v-if="missionUpload.active" class="relative h-1.5 bg-white/[0.08] rounded-full overflow-hidden mb-1">
+        <div class="h-full bg-gradient-to-r from-green-500 to-green-600 rounded-full transition-all duration-300" :style="{ width: uploadProgress + '%' }"></div>
+        <span class="absolute -top-4 right-0 text-[11px] text-green-400 font-mono">{{ uploadProgress }}%</span>
       </div>
 
       <!-- 状态信息 -->
-      <div v-if="missionUpload.status && !missionUpload.active" class="status-msg">{{ missionUpload.status }}</div>
-      <div v-if="waypointStats.status" class="status-msg">{{ waypointStats.status }}</div>
+      <div v-if="missionUpload.status && !missionUpload.active" class="text-[11px] text-white/40 leading-relaxed">{{ missionUpload.status }}</div>
+      <div v-if="waypointStats.status" class="text-[11px] text-white/40 leading-relaxed">{{ waypointStats.status }}</div>
     </div>
 
     <!-- 统计信息 -->
-    <div class="stats-row">
-      <div class="stat-item">
-        <span class="stat-label">已读取</span>
-        <span class="stat-value">{{ waypointStats.received }}</span>
+    <div class="grid grid-cols-3 gap-1.5 flex-shrink-0">
+      <div class="flex flex-col items-center py-2 px-1 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+        <span class="text-[10px] uppercase tracking-wider text-white/35 mb-0.5">已读取</span>
+        <span class="text-sm font-semibold text-white/85 font-mono">{{ waypointStats.received }}</span>
       </div>
-      <div class="stat-item">
-        <span class="stat-label">耗时</span>
-        <span class="stat-value">{{ waypointStats.elapsed.toFixed(1) }}s</span>
+      <div class="flex flex-col items-center py-2 px-1 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+        <span class="text-[10px] uppercase tracking-wider text-white/35 mb-0.5">耗时</span>
+        <span class="text-sm font-semibold text-white/85 font-mono">{{ waypointStats.elapsed.toFixed(1) }}s</span>
       </div>
-      <div class="stat-item">
-        <span class="stat-label">速率</span>
-        <span class="stat-value text-orange-400">{{ waypointStats.rate.toFixed(1) }}/s</span>
+      <div class="flex flex-col items-center py-2 px-1 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+        <span class="text-[10px] uppercase tracking-wider text-white/35 mb-0.5">速率</span>
+        <span class="text-sm font-semibold text-orange-400 font-mono">{{ waypointStats.rate.toFixed(1) }}/s</span>
       </div>
     </div>
 
     <!-- 航点列表 -->
-    <div class="section-block mt-3">
-      <div class="section-header">
-        <svg class="w-3.5 h-3.5 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div class="flex flex-col flex-1 min-h-0 rounded-xl bg-white/[0.04] border border-white/[0.06] overflow-hidden">
+      <!-- 固定表头 -->
+      <div class="flex items-center gap-2 px-3 py-2 border-b border-white/[0.06] bg-white/[0.02] flex-shrink-0">
+        <svg class="w-3.5 h-3.5 text-white/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
         </svg>
-        <span>航点列表</span>
-        <span class="ml-auto text-xs text-white/30">{{ waypointsData.length }} 个</span>
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-white/50">航点列表</span>
+        <span class="ml-auto text-[11px] text-white/30 font-mono">{{ waypointsData.length }}</span>
       </div>
 
-      <div class="waypoint-table-wrap">
-        <table class="waypoint-table">
-          <thead>
-            <tr>
-              <th style="width: 36px">#</th>
-              <th>纬度</th>
-              <th>经度</th>
-              <th style="width: 52px">高度</th>
-              <th v-if="isTaskRoute" style="width: 90px">动作</th>
-              <th v-if="isTaskRoute" style="width: 60px">停留</th>
-              <th v-if="isTaskRoute" style="width: 56px">航速</th>
+      <!-- 可滚动表格区域 -->
+      <div class="flex-1 min-h-0 overflow-auto">
+        <table class="w-full text-[11px] border-collapse" style="min-width: 340px">
+          <thead class="sticky top-0 z-10">
+            <tr class="bg-black/40">
+              <th class="px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white/40">#</th>
+              <th class="px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white/40">纬度</th>
+              <th class="px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white/40">经度</th>
+              <th class="px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white/40">高度</th>
+              <th v-if="isTaskRoute" class="px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white/40">动作</th>
+              <th v-if="isTaskRoute" class="px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white/40">停留</th>
+              <th v-if="isTaskRoute" class="px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white/40">航速</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="wp in waypointsData" :key="wp.key">
-              <td class="font-mono">{{ wp.seq }}</td>
-              <td class="font-mono">{{ wp.lat }}</td>
-              <td class="font-mono">{{ wp.lon }}</td>
-              <td>{{ wp.alt }}</td>
-              <td v-if="isTaskRoute">
-                <n-select
-                  :value="wp.action"
-                  :options="waypointActionOptions"
-                  size="tiny"
-                  @update:value="(val: WaypointAction) => emit('updateWaypointAction', wp.seq, val)"
-                />
+            <tr v-for="wp in waypointsData" :key="wp.key" class="border-t border-white/[0.04] hover:bg-white/[0.03] transition-colors">
+              <td class="px-2.5 py-1.5 text-white/50 font-mono">{{ wp.seq }}</td>
+              <td class="px-2.5 py-1.5 text-white/60 font-mono text-[10px]">{{ wp.lat }}</td>
+              <td class="px-2.5 py-1.5 text-white/60 font-mono text-[10px]">{{ wp.lon }}</td>
+              <td class="px-2.5 py-1.5 text-white/50">{{ wp.alt }}</td>
+              <td v-if="isTaskRoute" class="px-1 py-1">
+                <n-select :value="wp.action" :options="waypointActionOptions" size="tiny"
+                  @update:value="(val: WaypointAction) => emit('updateWaypointAction', wp.seq, val)" />
               </td>
-              <td v-if="isTaskRoute">
-                <n-input
-                  :value="String(wp.hold_time_s)"
-                  size="tiny"
-                  :disabled="wp.action !== 'hold'"
-                  placeholder="0"
-                  @update:value="(val: string) => emit('updateWaypointHoldTime', wp.seq, val)"
-                />
+              <td v-if="isTaskRoute" class="px-1 py-1">
+                <n-input :value="String(wp.hold_time_s)" size="tiny" :disabled="wp.action !== 'hold'" placeholder="0"
+                  @update:value="(val: string) => emit('updateWaypointHoldTime', wp.seq, val)" />
               </td>
-              <td v-if="isTaskRoute">
-                <n-input
-                  :value="wp.speed_m_s === '--' ? '' : wp.speed_m_s"
-                  size="tiny"
-                  placeholder="--"
-                  @update:value="(val: string) => emit('updateWaypointSpeed', wp.seq, val)"
-                />
+              <td v-if="isTaskRoute" class="px-1 py-1">
+                <n-input :value="wp.speed_m_s === '--' ? '' : wp.speed_m_s" size="tiny" placeholder="--"
+                  @update:value="(val: string) => emit('updateWaypointSpeed', wp.seq, val)" />
               </td>
             </tr>
             <tr v-if="waypointsData.length === 0">
-              <td :colspan="isTaskRoute ? 7 : 4" class="empty-row">暂无航点数据</td>
+              <td :colspan="isTaskRoute ? 7 : 4" class="px-2.5 py-8 text-center text-white/20">暂无航点数据</td>
             </tr>
           </tbody>
         </table>
@@ -235,149 +203,16 @@ const waypointsData = computed(() => {
 </template>
 
 <style scoped>
-.section-block {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 10px;
-  padding: 12px;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.stats-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-
-.stat-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 8px 4px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 8px;
-}
-
-.stat-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: rgba(255, 255, 255, 0.35);
-  margin-bottom: 2px;
-}
-
-.stat-value {
-  font-size: 14px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
-  font-family: "SF Mono", "Cascadia Code", ui-monospace, monospace;
-}
-
-.progress-bar {
-  position: relative;
-  height: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #22c55e, #16a34a);
-  border-radius: 3px;
-  transition: width 0.3s ease;
-}
-
-.progress-text {
-  position: absolute;
-  right: 0;
-  top: -16px;
-  font-size: 11px;
-  color: #22c55e;
-  font-family: "SF Mono", "Cascadia Code", ui-monospace, monospace;
-}
-
-.status-msg {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.45);
-  margin-top: 4px;
-  line-height: 1.4;
-}
-
-.waypoint-table-wrap {
-  max-height: 320px;
-  overflow-y: auto;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.waypoint-table-wrap::-webkit-scrollbar {
+/* 滚动条样式 */
+:deep(.overflow-auto::-webkit-scrollbar) {
   width: 4px;
+  height: 4px;
 }
-
-.waypoint-table-wrap::-webkit-scrollbar-track {
+:deep(.overflow-auto::-webkit-scrollbar-track) {
   background: transparent;
 }
-
-.waypoint-table-wrap::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+:deep(.overflow-auto::-webkit-scrollbar-thumb) {
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 2px;
-}
-
-.waypoint-table {
-  width: 100%;
-  font-size: 11px;
-  border-collapse: collapse;
-}
-
-.waypoint-table thead {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-
-.waypoint-table th {
-  padding: 6px 8px;
-  text-align: left;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  color: rgba(255, 255, 255, 0.4);
-  background: rgba(255, 255, 255, 0.04);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.waypoint-table td {
-  padding: 5px 8px;
-  color: rgba(255, 255, 255, 0.7);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-}
-
-.waypoint-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.waypoint-table td.font-mono {
-  font-family: "SF Mono", "Cascadia Code", ui-monospace, monospace;
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.empty-row {
-  text-align: center;
-  padding: 24px 8px !important;
-  color: rgba(255, 255, 255, 0.25) !important;
 }
 </style>

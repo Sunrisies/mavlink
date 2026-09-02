@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from "vue"
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from "vue"
 import MapPanel from "./components/MapPanel.vue"
 import TelemetryPanel from "./components/TelemetryPanel.vue"
 import FlightControls from "./components/FlightControls.vue"
@@ -18,6 +18,17 @@ const isAddMode = ref(false)
 let addModeTimer: NodeJS.Timeout | null = null
 
 const isTaskRoute = computed(() => routeType.value === "task")
+
+// ========== 通知 ==========
+const notification = reactive({ visible: false, message: "", type: "info" as "info" | "success" | "warning" | "error" })
+let notifyTimer: NodeJS.Timeout | null = null
+function showNotify(message: string, type: "info" | "success" | "warning" | "error" = "info", duration = 4000) {
+  notification.message = message
+  notification.type = type
+  notification.visible = true
+  if (notifyTimer) clearTimeout(notifyTimer)
+  notifyTimer = setTimeout(() => { notification.visible = false }, duration)
+}
 
 // ========== MQTT ==========
 const { connectionStatus, telemetry, missionUpload, waypointStats, sendCommand, connectMQTT } =
@@ -60,6 +71,20 @@ function handleWaypointMessage(msg: any) {
     return
   }
 
+  if (msg.type === "waypoint_reached") {
+    const seq = msg.business_seq ?? msg.seq
+    showNotify(`航点 ${seq} 已到达`, "info")
+    return
+  }
+  if (msg.type === "action_executed") {
+    const actionMap: Record<string, string> = { hold: "停留等待", manual: "手动接管", rtl: "返航" }
+    showNotify(`航点 ${msg.business_seq} → ${actionMap[msg.action] ?? msg.action}`, "warning")
+    return
+  }
+  if (msg.type === "task_complete") {
+    showNotify(`任务完成: ${msg.reason}`, "success", 6000)
+    return
+  }
   if (msg.type === "waypoint") {
     if (!isLoadingWaypoints.value) return
     const wp = msg.data
@@ -96,6 +121,10 @@ function handleUploadMessage(msg: any) {
     missionUpload.requested.clear()
     missionUpload.status = "✅ 航线已清除"
     waypointsMap.value.clear()
+  }
+  if (msg.type === "upload_error") {
+    missionUpload.active = false
+    missionUpload.status = `❌ ${msg.error || "航线参数错误"}`
   }
 }
 
@@ -241,10 +270,14 @@ onBeforeUnmount(() => {
     />
 
     <!-- 左侧：实时遥测数据 -->
-    <div class="panel panel-left">
-      <div class="connection-bar">
-        <span class="connection-dot" :class="connectionStatus"></span>
-        <span class="connection-text">
+    <div class="absolute top-3 left-3 z-[999] w-[340px] max-h-[calc(100vh-24px)] flex flex-col gap-2 p-3 rounded-2xl bg-black/80 backdrop-blur-xl border border-white/[0.08] shadow-2xl">
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+        <span class="w-2 h-2 rounded-full flex-shrink-0" :class="{
+          'bg-green-500 shadow-[0_0_6px_#22c55e80]': connectionStatus === 'online',
+          'bg-orange-500 shadow-[0_0_6px_#f9731680] animate-pulse': connectionStatus === 'connecting',
+          'bg-gray-500': connectionStatus === 'offline' || connectionStatus === 'error'
+        }"></span>
+        <span class="text-xs text-white/50 font-medium">
           {{ connectionStatus === "online" ? "已连接" : connectionStatus === "connecting" ? "连接中" : "未连接" }}
         </span>
       </div>
@@ -252,125 +285,66 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 右侧：操作控制 -->
-    <div class="panel panel-right">
-      <div class="flex-1 flex flex-col gap-3 overflow-y-auto pr-1 custom-scrollbar">
-        <FlightControls
-          :disabled="missionUpload.active"
-          @arm="sendCommand({ type: 'arm', arm: true })"
-          @disarm="sendCommand({ type: 'arm', arm: false })"
-          @set-mode="(mode) => sendCommand({ type: 'set_mode', mode })"
-        />
-        <WaypointPanel
-          :waypoints="waypointsMap"
-          :route-type="routeType"
-          :mission-name="missionName"
-          :mission-upload="missionUpload"
-          :waypoint-stats="waypointStats"
-          :is-fetch-requested="isFetchRequested"
-          :is-loading-waypoints="isLoadingWaypoints"
-          :random-waypoint-count="randomWaypointCount"
-          :is-add-mode="isAddMode"
-          @update:route-type="(v) => (routeType = v)"
-          @update:mission-name="(v) => (missionName = v)"
-          @update:random-waypoint-count="(v) => (randomWaypointCount = v)"
-          @update-waypoint-action="updateWaypointAction"
-          @update-waypoint-hold-time="updateWaypointHoldTime"
-          @update-waypoint-speed="updateWaypointSpeed"
-          @clear-waypoints="clearWaypoints"
-          @send-waypoints="sendWaypoints"
-          @start-fetch="startFetch"
-          @stop-fetch="stopFetch"
-          @generate-random="generateRandom"
-          @toggle-add-mode="toggleAddMode"
-        />
-      </div>
+    <div class="absolute top-3 right-3 z-[999] w-[420px] h-[calc(100vh-24px)] flex flex-col gap-2 p-3 rounded-2xl bg-black/80 backdrop-blur-xl border border-white/[0.08] shadow-2xl overflow-hidden">
+      <!-- 通知条 -->
+      <Transition name="slide">
+        <div v-if="notification.visible"
+          class="flex-shrink-0 px-3 py-2 rounded-lg text-xs font-medium border"
+          :class="{
+            'bg-blue-500/20 border-blue-500/30 text-blue-300': notification.type === 'info',
+            'bg-green-500/20 border-green-500/30 text-green-300': notification.type === 'success',
+            'bg-yellow-500/20 border-yellow-500/30 text-yellow-300': notification.type === 'warning',
+            'bg-red-500/20 border-red-500/30 text-red-300': notification.type === 'error'
+          }">
+          {{ notification.message }}
+        </div>
+      </Transition>
+      <FlightControls
+        :disabled="missionUpload.active"
+        @arm="sendCommand({ type: 'arm', arm: true })"
+        @disarm="sendCommand({ type: 'arm', arm: false })"
+        @set-mode="(mode) => sendCommand({ type: 'set_mode', mode })"
+      />
+      <WaypointPanel
+        :waypoints="waypointsMap"
+        :route-type="routeType"
+        :mission-name="missionName"
+        :mission-upload="missionUpload"
+        :waypoint-stats="waypointStats"
+        :is-fetch-requested="isFetchRequested"
+        :is-loading-waypoints="isLoadingWaypoints"
+        :random-waypoint-count="randomWaypointCount"
+        :is-add-mode="isAddMode"
+        @update:route-type="(v) => (routeType = v)"
+        @update:mission-name="(v) => (missionName = v)"
+        @update:random-waypoint-count="(v) => (randomWaypointCount = v)"
+        @update-waypoint-action="updateWaypointAction"
+        @update-waypoint-hold-time="updateWaypointHoldTime"
+        @update-waypoint-speed="updateWaypointSpeed"
+        @clear-waypoints="clearWaypoints"
+        @send-waypoints="sendWaypoints"
+        @start-fetch="startFetch"
+        @stop-fetch="stopFetch"
+        @generate-random="generateRandom"
+        @toggle-add-mode="toggleAddMode"
+      />
     </div>
   </div>
 </template>
 
 <style>
-.panel {
-  position: absolute;
-  z-index: 999;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  background: rgba(10, 15, 25, 0.88);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+.n-button {
+  font-weight: 500 !important;
 }
-
-.panel-left {
-  top: 12px;
-  left: 12px;
-  width: 360px;
-  max-height: calc(100vh - 24px);
+.slide-enter-active, .slide-leave-active {
+  transition: all 0.3s ease;
 }
-
-.panel-right {
-  top: 12px;
-  right: 12px;
-  width: 360px;
-  max-height: calc(100vh - 24px);
+.slide-enter-from {
+  opacity: 0;
+  transform: translateY(-8px);
 }
-
-.connection-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.connection-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.connection-dot.online {
-  background: #22c55e;
-  box-shadow: 0 0 6px #22c55e80;
-}
-
-.connection-dot.connecting {
-  background: #f97316;
-  box-shadow: 0 0 6px #f9731680;
-  animation: pulse 1.5s infinite;
-}
-
-.connection-dot.offline,
-.connection-dot.error {
-  background: #6b7280;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-.connection-text {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
-  font-weight: 500;
-}
-
-.custom-scrollbar::-webkit-scrollbar {
-  width: 4px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
+.slide-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
 }
 </style>
