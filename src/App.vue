@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import mqtt from "mqtt"
+import mqtt, { type MqttClient } from "mqtt"
 import { ref, reactive, onMounted, computed, onBeforeUnmount } from "vue"
 import * as L from "leaflet"
 import type { LatLngExpression } from "leaflet"
@@ -42,9 +42,10 @@ onMounted(() => {
   init()
 })
 // ========== MQTT 配置 ==========
-const BROKER = "ws://101.200.223.8:8083/mqtt"
+const BROKER = "wss://mqtt.sunrise1024.top:8084/mqtt"
 const TOPIC_MAVLINK = "mavlink/incoming"
 const TOPIC_GET_LIST = "get_list"
+const TOPIC_SET_LIST = "set_list"
 const TOPIC_SEND = "send"
 const IDLE_TIMEOUT_MS = 5000
 
@@ -88,8 +89,12 @@ interface Waypoint {
   lon: number
   alt: number
 }
+
+const missionName = ref("")
 // 航点相关状态
 const isLoadingWaypoints = ref(false)
+const isFetchRequested = ref(false)
+const randomWaypointCount = ref(10)
 const waypointsMap = ref<Map<number, Waypoint>>(new Map())
 const expectedTotal = ref(0)
 const waypointsStartTime = ref(0)
@@ -98,6 +103,17 @@ const waypointStats = reactive({
   received: 0,
   rate: 0,
   status: ""
+})
+const missionUpload = reactive({
+  active: false,
+  total: 0,
+  requested: new Set<number>(),
+  status: ""
+})
+
+const uploadProgress = computed(() => {
+  if (missionUpload.total === 0) return 0
+  return Math.round((missionUpload.requested.size / missionUpload.total) * 100)
 })
 
 // 飞行模式选项
@@ -223,7 +239,10 @@ function processMavlinkMessage(payloadStr: string) {
         }
         if (data.alt !== undefined) telemetry.alt_msl = extractNumber(data.alt)
         if (data.relative_alt !== undefined) telemetry.relative_alt = extractNumber(data.relative_alt)
-        if (data.hdg !== undefined) telemetry.heading = extractNumber(data.hdg) / 100
+        if (data.hdg !== undefined) {
+          const heading = extractNumber(data.hdg)
+          telemetry.heading = heading === null ? null : heading / 100
+        }
         break
       case "SYS_STATUS":
         if (data.voltage_battery !== undefined) telemetry.voltage = extractNumber(data.voltage_battery)
@@ -350,7 +369,7 @@ function arm() {
 function disarm() {
   sendCommand({ type: "arm", arm: false })
 }
-function setMode(modeName) {
+function setMode(modeName: string) {
   sendCommand({ type: "set_mode", mode: modeName })
 }
 
@@ -393,8 +412,10 @@ function resetIdleTimer() {
 }
 
 function finishWaypointLoading(message: string, isError = false) {
-  if (!isLoadingWaypoints.value) return
+  void isError
+  if (!isLoadingWaypoints.value && !isFetchRequested.value) return
   isLoadingWaypoints.value = false
+  isFetchRequested.value = false
   stopRateUpdater()
   if (idleTimer) {
     clearTimeout(idleTimer)
@@ -404,9 +425,115 @@ function finishWaypointLoading(message: string, isError = false) {
   updateWaypointStats()
 }
 
+function renderWaypointsOnMap() {
+  if (!LMap) return
+
+  if (waypointsLayer) {
+    waypointsLayer.clearLayers()
+  } else {
+    waypointsLayer = L.layerGroup().addTo(LMap)
+  }
+  polylineLayer = null
+
+  const waypoints = Array.from(waypointsMap.value.values())
+    .sort((a, b) => a.seq - b.seq)
+
+  waypoints.forEach((wp) => {
+    const circleMarker = L.circleMarker([wp.lat, wp.lon], {
+      radius: 5,
+      fillColor: "#ff7800",
+      color: "#000",
+      weight: 1,
+      opacity: 1,
+      fillOpacity: 0.8
+    }).addTo(waypointsLayer!)
+
+    circleMarker.bindPopup(`
+      <div>
+        <strong>航点 ${wp.seq}</strong><br>
+        纬度: ${wp.lat.toFixed(6)}<br>
+        经度: ${wp.lon.toFixed(6)}<br>
+        高度: ${wp.alt.toFixed(2)} m
+      </div>
+    `)
+  })
+
+  if (waypoints.length >= 2) {
+    const coordinates = waypoints.map((wp) => [wp.lat, wp.lon]) as LatLngExpression[]
+    polylineLayer = L.polyline(coordinates, { color: "red" }).addTo(waypointsLayer!)
+    LMap.fitBounds(polylineLayer.getBounds(), { padding: [30, 30] })
+  } else if (waypoints.length === 1) {
+    LMap.setView([waypoints[0].lat, waypoints[0].lon], Math.max(LMap.getZoom(), 13))
+  }
+}
+
+function generateRandomWaypoints() {
+  if (!LMap) return
+
+  const count = Math.floor(Number(randomWaypointCount.value))
+  if (!Number.isInteger(count) || count < 1 || count > 500) {
+    waypointStats.status = "请输入 1～500 之间的航点数量"
+    return
+  }
+
+  if (mapClickHandler) {
+    LMap.off("click", mapClickHandler)
+    mapClickHandler = null
+  }
+
+  // 以当前地图中心为中心，在当前视野范围内生成随机测试航点。
+  const center = LMap.getCenter()
+  const bounds = LMap.getBounds()
+  const latRadius = Math.min(Math.max((bounds.getNorth() - bounds.getSouth()) / 4, 0.001), 0.02)
+  const lonRadius = Math.min(Math.max((bounds.getEast() - bounds.getWest()) / 4, 0.001), 0.02)
+
+  waypointsMap.value.clear()
+  for (let index = 0; index < count; index += 1) {
+    waypointsMap.value.set(index, {
+      seq: index,
+      lat: center.lat + (Math.random() * 2 - 1) * latRadius,
+      lon: center.lng + (Math.random() * 2 - 1) * lonRadius,
+      alt: 100
+    })
+  }
+
+  renderWaypointsOnMap()
+  updateWaypointStats()
+  waypointStats.status = `✅ 已随机生成 ${count} 个航点（中心：${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}）`
+}
+
 function handleWaypointMessage(msg: any) {
-  if (!isLoadingWaypoints.value) return
-  if (msg.type !== "waypoint") return
+  if (msg.type === "waypoint_download_start") {
+    if (!isFetchRequested.value) return
+    isLoadingWaypoints.value = true
+    waypointsMap.value.clear()
+    expectedTotal.value = Number(msg.total) || 0
+    if (typeof msg.name === "string" && msg.name) missionName.value = msg.name
+    waypointsStartTime.value = Date.now()
+    waypointStats.status = expectedTotal.value === 0
+      ? "正在读取空航线..."
+      : `正在读取航线（共 ${expectedTotal.value} 个航点）...`
+    updateWaypointStats()
+    startRateUpdater()
+    resetIdleTimer()
+    return
+  }
+
+  if (msg.type === "waypoints_complete") {
+    if (!isLoadingWaypoints.value) return
+    if (typeof msg.name === "string" && msg.name) missionName.value = msg.name
+    if (Array.isArray(msg.waypoints)) {
+      waypointsMap.value.clear()
+      msg.waypoints.forEach((waypoint: Waypoint) => {
+        waypointsMap.value.set(waypoint.seq, waypoint)
+      })
+    }
+    finishWaypointLoading(`✅ 完成！共 ${waypointsMap.value.size} 个航点`, false)
+    renderWaypointsOnMap()
+    return
+  }
+
+  if (!isLoadingWaypoints.value || msg.type !== "waypoint") return
 
   if (msg.total_count !== undefined && msg.total_count > 0 && expectedTotal.value === 0) {
     expectedTotal.value = msg.total_count
@@ -417,74 +544,52 @@ function handleWaypointMessage(msg: any) {
       seq: wp.seq,
       lat: wp.lat,
       lon: wp.lon,
-      alt: wp.alt
+      alt: Number(wp.alt) || 0
     })
     updateWaypointStats()
     resetIdleTimer()
 
-    if (expectedTotal.value > 0 && waypointsMap.value.size >= expectedTotal.value) {
-      console.log(waypointsMap.value, "waypointsMap.value")
-      // 从 waypointsMap 中提取航点坐标，过滤掉 key 为 0 的点
-      const waypoints = Array.from(waypointsMap.value.entries())
-        .filter(([key]) => key !== 0) // 过滤掉 key 为 0 的点
-        .map(([key, wp]) => ({
-          key,
-          lat: wp.lat,
-          lon: wp.lon,
-          alt: wp.alt
-        }))
-      if (!LMap) {
-        return
-      }
-      // 创建一个图层组来存放所有航点标记
-      const waypointsLayer = L.layerGroup().addTo(LMap)
+  }
+}
 
-      // 使用 CircleMarker 代替普通 marker，性能更好
-      waypoints.forEach((wp) => {
-        const circleMarker = L.circleMarker([wp.lat, wp.lon], {
-          radius: 5,
-          fillColor: "#ff7800",
-          color: "#000",
-          weight: 1,
-          opacity: 1,
-          fillOpacity: 0.8
-        }).addTo(waypointsLayer)
+function handleMissionUploadMessage(msg: any) {
+  if (typeof msg.seq === "number") {
+    missionUpload.active = true
+    missionUpload.requested.add(msg.seq)
+    missionUpload.status = `正在写入航线（${missionUpload.requested.size}/${missionUpload.total}）`
+    return
+  }
 
-        // 添加弹出信息，显示航点序号和高度
-        circleMarker.bindPopup(`
-      <div>
-        <strong>航点 ${wp.key}</strong><br>
-        纬度: ${wp.lat.toFixed(6)}<br>
-        经度: ${wp.lon.toFixed(6)}<br>
-        高度: ${wp.alt.toFixed(2)} m
-      </div>
-    `)
-      })
-      console.log(waypoints, "waypoints")
-      const waypoints1 = waypoints.map((wp) => [wp.lat, wp.lon]) as LatLngExpression[]
-      // 创建并添加航线到地图
-      var polyline = L.polyline(waypoints1, { color: "red" }).addTo(LMap!)
+  if (msg.type === "upload_complete" || msg.data === "航线写入完成") {
+    missionUpload.active = false
+    missionUpload.status = `✅ 航线写入完成（共 ${missionUpload.total} 个航点）`
 
-      // 缩放地图以适应航线
-      LMap!.fitBounds(polyline.getBounds())
-      finishWaypointLoading(`✅ 完成！共 ${expectedTotal.value} 个航点`, false)
+    // 读取请求可能在上传期间排队；此时后端会随后发送 waypoint_download_start。
+    if (waypointStats.status.includes("等待当前航线写入完成")) {
+      waypointStats.status = "航线写入完成，正在开始读取..."
     }
+    return
+  }
+
+  if (msg.type === "clear_complete") {
+    missionUpload.active = false
+    missionUpload.total = 0
+    missionUpload.requested.clear()
+    missionUpload.status = "✅ 航线已清除"
+    waypointsMap.value.clear()
+    renderWaypointsOnMap()
   }
 }
 
 function startFetchWaypoints() {
-  if (isLoadingWaypoints.value) {
-    waypointStats.status = "正在读取中，请稍后或点击停止"
+  if (isFetchRequested.value) {
+    waypointStats.status = "读取请求已发送，请等待当前任务完成"
     return
   }
-  isLoadingWaypoints.value = true
-  waypointsMap.value.clear()
-  expectedTotal.value = 0
-  waypointsStartTime.value = Date.now()
-  waypointStats.status = "正在请求航线数据..."
-  updateWaypointStats()
-  startRateUpdater()
-  resetIdleTimer()
+  isFetchRequested.value = true
+  waypointStats.status = missionUpload.active
+    ? "读取请求已发送，等待当前航线写入完成..."
+    : "正在请求航线数据..."
 
   if (client && client.connected) {
     const requestMsg = JSON.stringify({ type: "get_list" })
@@ -502,7 +607,7 @@ function startFetchWaypoints() {
 }
 
 function stopFetchWaypoints() {
-  if (!isLoadingWaypoints.value) return
+  if (!isFetchRequested.value) return
   finishWaypointLoading(`⏹️ 已手动停止，共接收 ${waypointsMap.value.size} 个航点`, false)
 }
 
@@ -539,7 +644,7 @@ const addWaypoints = () => {
   // 添加地图点击事件
   mapClickHandler = (e: any) => {
     const { lat, lng } = e.latlng
-    const seq = waypointsMap.value.size + 1
+    const seq = Math.max(-1, ...waypointsMap.value.keys()) + 1
     const defaultAlt = 100 // 默认高度
     
     // 添加航点到Map
@@ -603,6 +708,16 @@ const updatePolyline = () => {
 }
 
 // 发送航点到飞控
+const clearWaypoints = () => {
+  if (missionUpload.active || isFetchRequested.value) return
+
+  waypointsMap.value.clear()
+  if (waypointsLayer) waypointsLayer.clearLayers()
+  polylineLayer = null
+  waypointStats.received = 0
+  waypointStats.status = "✅ 已清除网页端航线（未修改飞控）"
+}
+
 const sendWaypoints = () => {
   if (waypointsMap.value.size === 0) {
     alert("没有航点可发送")
@@ -612,31 +727,22 @@ const sendWaypoints = () => {
   // 将航点转换为数组格式
   const waypoints = Array.from(waypointsMap.value.values())
     .sort((a, b) => a.seq - b.seq)
-    .map(wp => ({
-      seq: wp.seq,
+    .map((wp, index) => ({
+      seq: index,
       lat: wp.lat,
       lon: wp.lon,
       alt: wp.alt
     }))
   
-  // 添加seq为0的起始点
-  const waypointData = [
-    {
-      seq: 0,
-      lat: 0,
-      lon: 0,
-      alt: 0
-    },
-    ...waypoints
-  ]
-  
-  // 发送航点数据
-  sendCommand({
-    type: "set_list",
-    data: waypointData
-  })
-  
-  waypointStats.status = `✅ 已发送 ${waypoints.length} 个航点到飞控`
+  missionUpload.active = true
+  missionUpload.total = waypoints.length
+  missionUpload.requested.clear()
+  missionUpload.status = `正在写入航线（0/${waypoints.length}）`
+
+  if (!sendCommand({ type: "set_list", name: missionName.value.trim(), data: waypoints })) {
+    missionUpload.active = false
+    missionUpload.status = "❌ 航线写入请求发送失败"
+  }
 }
 
 // ========== MQTT 连接 ==========
@@ -655,18 +761,23 @@ function connectMQTT() {
   client = mqtt.connect(BROKER, options)
   client.on("connect", () => {
     connectionStatus.value = "online"
-    client.subscribe(TOPIC_MAVLINK, { qos: 1 })
-    client.subscribe(TOPIC_GET_LIST, { qos: 1 })
-    console.log(`已订阅 ${TOPIC_MAVLINK} 和 ${TOPIC_GET_LIST}`)
+    client!.subscribe(TOPIC_MAVLINK, { qos: 1 })
+    client!.subscribe(TOPIC_GET_LIST, { qos: 1 })
+    client!.subscribe(TOPIC_SET_LIST, { qos: 1 })
+    console.log(`已订阅 ${TOPIC_MAVLINK}、${TOPIC_GET_LIST} 和 ${TOPIC_SET_LIST}`)
   })
   client.on("message", (topic, message) => {
     const payload = message.toString()
     if (topic === TOPIC_MAVLINK) {
       processMavlinkMessage(payload)
-    } else if (topic === TOPIC_GET_LIST) {
+    } else if (topic === TOPIC_GET_LIST || topic === TOPIC_SET_LIST) {
       try {
         const obj = JSON.parse(payload)
-        handleWaypointMessage(obj)
+        if (topic === TOPIC_GET_LIST) {
+          handleWaypointMessage(obj)
+        } else {
+          handleMissionUploadMessage(obj)
+        }
       } catch (e) {
         console.warn("航线消息解析失败", e, payload)
       }
@@ -822,7 +933,7 @@ const telemetryType = {
             <!-- 飞行模式 -->
             <div class="border border-gray-300 flex gap-2 h-14 items-center px-3">
               <span>模式</span>
-              <div class="ml-auto text-sm" style="font-family: Saans, ui-sans-serif">{{ telemetryType[telemetry.mode] }}</div>
+              <div class="ml-auto text-sm" style="font-family: Saans, ui-sans-serif">{{ telemetryType[telemetry.mode as keyof typeof telemetryType] ?? telemetry.mode }}</div>
             </div>
 
             <!-- 位置坐标 -->
@@ -864,13 +975,37 @@ const telemetryType = {
             <div class="text-xs uppercase mb-3" style="color: #7b7b78; letter-spacing: 0.6px; font-family: ui-monospace">
               航线读取
             </div>
-            <div class="flex gap-2 mb-3">
-              <n-button @click="startFetchWaypoints" type="primary" :disabled="isLoadingWaypoints">
-                {{ isLoadingWaypoints ? "读取中" : "读取航线" }}
+            <div class="flex gap-2 mb-3" style="flex-wrap: wrap; align-items: center">
+              <n-button @click="startFetchWaypoints" type="primary" :disabled="isFetchRequested">
+                {{ isLoadingWaypoints ? "读取中" : isFetchRequested ? "等待中" : "读取航线" }}
               </n-button>
-              <n-button @click="stopFetchWaypoints" type="primary" :disabled="!isLoadingWaypoints"> 停止 </n-button>
+              <n-button @click="stopFetchWaypoints" type="primary" :disabled="!isFetchRequested"> 停止 </n-button>
               <n-button @click="addWaypoints" type="primary"> 添加航线 </n-button>
-              <n-button @click="sendWaypoints" type="success"> 发送 </n-button>
+              <n-input
+                v-model:value="missionName"
+                placeholder="航线名称"
+                style="width: 180px"
+                :disabled="missionUpload.active || isFetchRequested"
+              />
+              <n-button @click="sendWaypoints" type="success" :disabled="missionUpload.active || isFetchRequested">
+                {{ missionUpload.active ? "写入中" : "发送" }}
+              </n-button>
+              <n-button @click="clearWaypoints" type="error" :disabled="missionUpload.active || isFetchRequested">
+                清除
+              </n-button>
+            </div>
+            <div class="random-waypoint-control">
+              <span>随机航点数量</span>
+              <n-input-number
+                v-model:value="randomWaypointCount"
+                :min="1"
+                :max="500"
+                :precision="0"
+                :step="1"
+                placeholder="输入数量"
+                style="width: 130px"
+              />
+              <n-button @click="generateRandomWaypoints" type="warning">生成随机航点</n-button>
             </div>
             <div class="grid grid-cols-3 gap-2 mb-2 border border-gray-50 text-white">
               <div class="text-center p-2 rounded">
@@ -891,6 +1026,9 @@ const telemetryType = {
                   {{ waypointStats.rate.toFixed(1) }}/s
                 </div>
               </div>
+            </div>
+            <div v-if="missionUpload.active || missionUpload.status" style="color: #7b7b78; font-size: 12px">
+              {{ missionUpload.status }}{{ missionUpload.active ? `（${uploadProgress}%）` : "" }}
             </div>
             <div v-if="waypointStats.status" style="color: #7b7b78; font-size: 12px">{{ waypointStats.status }}</div>
           </div>
@@ -949,6 +1087,15 @@ const telemetryType = {
   </div>
 </template>
 <style>
+.random-waypoint-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: #d3cec6;
+  font-size: 13px;
+}
+
 .contrast {
   background: rgba(13, 22, 35, 0.9);
   backdrop-filter: blur(12px);

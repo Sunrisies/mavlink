@@ -1,5 +1,31 @@
-# Vue 3 + TypeScript + Vite
+# MAVLink 飞控地面站
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+这是一个基于 Vue 3、TypeScript、Leaflet 和 MQTT 的飞控地面站网页，用于在地图上查看和编辑无人机航线，并与飞控交换数据。
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+## 主要功能
+
+- 通过 MQTT 接收 MAVLink 遥测数据，包括姿态、位置、速度、电池、GPS 和飞行模式。
+- 从飞控读取航点，在地图和航点列表中展示航线。
+- 点击地图手动添加航点，默认高度为 100 米。
+- 输入数量后自动生成随机测试航点。随机点以当前地图中心为中心，在当前视野附近生成，支持 1 到 500 个航点。
+- 将当前航点列表发送到飞控。
+- 发送解锁、加锁和飞行模式切换指令。
+
+## 随机航点测试
+
+在右侧“航线读取”区域输入航点数量，点击“生成随机航点”。生成结果会立即显示在地图和航点列表中，随后点击“发送”即可按现有 `set_list` 协议发送给飞控。随机航点默认高度为 100 米。
+
+## 开发
+
+```bash
+npm install
+npm run dev
+```
+
+默认开发服务端口为 `8080`。构建检查使用：
+
+```bash
+npm run build:tsc
+```
+
+MQTT Broker 和主题配置位于 `src/App.vue` 顶部。

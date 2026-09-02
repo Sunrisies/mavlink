@@ -20,5 +20,9 @@ export default defineConfig({
     Components({
       resolvers: [NaiveUiResolver()]
     })
-  ]
+  ],
+  server: {
+    open: true,
+    port:8080
+  }
 })
