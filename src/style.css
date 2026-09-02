@@ -1,15 +1,32 @@
 @import "tailwindcss";
 
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: 0;
   padding: 0;
-  box-sizing: border-box;
   width: 100vw;
   height: 100vh;
+  background: #0a0f19;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
 }
 
 #app {
   height: 100%;
   width: 100%;
+}
+
+/* naive-ui 暗色主题覆盖 */
+.n-button {
+  font-weight: 500 !important;
+}
+
+.n-select .n-base-selection {
+  border-radius: 6px !important;
+}
+
+.n-input {
+  border-radius: 6px !important;
 }

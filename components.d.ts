@@ -11,9 +11,13 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    FlightControls: typeof import('./src/components/FlightControls.vue')['default']
+    MapPanel: typeof import('./src/components/MapPanel.vue')['default']
     NButton: typeof import('naive-ui')['NButton']
     NInput: typeof import('naive-ui')['NInput']
     NInputNumber: typeof import('naive-ui')['NInputNumber']
     NSelect: typeof import('naive-ui')['NSelect']
+    TelemetryPanel: typeof import('./src/components/TelemetryPanel.vue')['default']
+    WaypointPanel: typeof import('./src/components/WaypointPanel.vue')['default']
   }
 }
