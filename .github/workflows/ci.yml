@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  FEATURES: trace-upload,sensor-water-quality
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 serialport 依赖（libudev）
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 单元测试
+        run: cargo test --features "$FEATURES"
+
+      - name: Clippy（拒绝告警）
+        run: cargo clippy --features "$FEATURES" -- -D warnings
+
+  build-matrix:
+    # 两种 feature 组合都要构建：验证 cfg 门控代码在任一配置下都能编译
+    # （历史上出现过只在不开 trace-upload 时才暴露的未使用导入问题）
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        features:
+          - ""
+          - "trace-upload"
+          - "trace-upload,sensor-water-quality"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 serialport 依赖（libudev）
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 构建（features=${{ matrix.features }}）
+        run: cargo build --features "${{ matrix.features }}"
+
+  release-build:
+    # release 构建（LTO+strip），验证可打包；仅 main/master 推送时跑
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 serialport 依赖（libudev）
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Release 构建
+        run: cargo build --release --features "$FEATURES"
+
+      - name: 打包发布产物
+        run: ./deploy/package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sunrise-mavlink-release
+          path: dist/*.tar.gz

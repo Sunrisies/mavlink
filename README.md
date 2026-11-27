@@ -10,40 +10,36 @@ cp .env.example .env
 
 ### 配置项说明
 
-- `MAVLINK_CONN_STR`: MAVLink 连接字符串（默认：udpin:127.0.0.1:23445）
-- `WEB_HOST`: Web 服务器监听地址（默认：0.0.0.0）
-- `WEB_PORT`: Web 服务器端口（默认：8080）
+- `MAVLINK_CONN_STR`: MAVLink 连接字符串（默认：`serial:/dev/ttyACM1:57600`）
 - `MQTT_HOST`: MQTT 服务器地址（默认：mqtt.example.com）
 - `MQTT_PORT`: MQTT 服务器端口（默认：1883）
 - `MQTT_KEEP_ALIVE`: MQTT 保活时间（秒，默认：5）
 - `MQTT_MAX_PACKET_SIZE`: MQTT 最大数据包大小（字节，默认：10485760）
-- `MQTT_TOPIC_INCOMING`: MAVLink 消息发布的主题（默认：mavlink/incoming）
-- `MQTT_TOPIC_SEND`: 发送控制命令的主题（默认：send）
-- `MQTT_TOPIC_GET_LIST`: 获取航点列表的主题（默认：get_list）
-- `MQTT_TOPIC_SET_LIST`: 设置航点列表的主题（默认：set_list）
+- `MAVLINK_WATCHDOG_EXIT_SECS`: MAVLink 静默超时后主动退出交给守护重启（秒，0=关闭）
 
-## API 接口
+MQTT Topic 采用 DJI Cloud API 风格，由 eth0 MAC 自动生成设备 ID（如 `f88e20`）：
 
-### 获取版本信息
+```text
+thing/product/{boat_id}/telemetry        遥测
+thing/product/{boat_id}/events           飞控事件（STATUSTEXT）
+thing/product/{boat_id}/status           设备上下线（online/heartbeat/offline）
+thing/product/{boat_id}/waypoints/list   航点读取
+thing/product/{boat_id}/waypoints/upload 航点写入进度
+thing/product/{boat_id}/commands         控制命令（下行）
+```
 
-**接口地址**: `GET /api/version`
+详见 `docs/MQTT_TOPIC_DESIGN.md`。
 
-**返回示例**:
+轨迹上传（可选 feature `trace-upload`）配置：`TRACE_URL`、`TRACE_TOKEN`、`TRACE_INTERVAL_SECS` 等。
 
-```json
-{
-  "commits": [
-    {
-      "author": "xxxx",
-      "date": "Mon Apr 6 14:30:00 2026 +0800",
-      "email": "xxxxx",
-      "hash": "09ffe4272cf0668ef0d93a068056c795a66ff8e7",
-      "message": "chore: 添加 .gitignore 和 Cargo.lock 文件"
-    }
-  ],
-  "count": 19,
-  "version": "0.1.1"
-}
+传感器（可选 feature `sensor-*`）配置：`SENSOR_WQ_PORT`、`SENSOR_WQ_BAUD`、`SENSOR_WQ_SLAVE` 等，详见 `docs/SENSOR_MODULE.md`。
+
+## 版本信息
+
+启动时直接打印版本（无需 HTTP 接口）：
+
+```text
+INFO 版本 0.1.73
 ```
 
 ## MAVProxy 配置示例

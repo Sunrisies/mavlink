@@ -7,6 +7,15 @@ build = "build.rs"
 [features]
 default = []
 gpio = []
+trace-upload = []
+# 传感器：每个一个 feature，未启用的不编译、不打包。
+# 用法：cargo build --features "trace-upload,sensor-water-quality"
+sensor-water-quality = ["dep:serialport"]
+sensor = ["sensor-water-quality"]   # 一键开启全部传感器（后续新增在此累加）
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = true
 
 [profile.release]
 opt-level = "z"   # 优化大小
@@ -16,10 +25,9 @@ panic = "abort"   # 减小二进制大小
 strip = true      # 去除符号表
 
 [dependencies]
-actix-web = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync", "fs", "rt-multi-thread"] }
+tokio = { version = "1", features = ["sync", "fs", "rt-multi-thread", "macros", "signal", "time"] }
 chrono = "0.4"
 anyhow = "1"
 mavlink = { version = "0.16", features = ["ardupilotmega"] }
@@ -29,6 +37,9 @@ nu-ansi-term = "0.50.3"
 rumqttc = "0.25.1"
 dotenv = "0.15"
 
+# 传感器串口访问（仅在启用 sensor-* feature 时才拉入）
+serialport = { version = "4", optional = true }
+
 # GPIO相关依赖（根据你的硬件平台选择）
 # 对于树莓派等Linux平台
 # rppal = { version = "0.17", optional = true }
@@ -36,7 +47,5 @@ dotenv = "0.15"
 # embedded-hal = { version = "1.0", optional = true }
 
 [build-dependencies]
-serde_json = "1.0"    # 构建脚本也需要
 toml_edit = "0.25.11"
 semver = "1.0.28"
-chrono = "0.4"

@@ -1,10 +1,6 @@
 use log::Level;
 use log4rs::{
     append::console::ConsoleAppender,
-    append::rolling_file::RollingFileAppender,
-    append::rolling_file::policy::compound::CompoundPolicy,
-    append::rolling_file::policy::compound::roll::fixed_window::FixedWindowRoller,
-    append::rolling_file::policy::compound::trigger::size::SizeTrigger,
     config::{Appender, Config, Root},
     encode::pattern::PatternEncoder,
 };
@@ -63,6 +59,9 @@ impl log4rs::encode::Encode for ColorEncoder {
 }
 
 pub fn init_logger() {
+    // 只写 stdout：systemd 部署时由 journald 接管（自带轮转/容量上限）；
+    // 原先同时写 logs/log.log 属冗余双写，每条日志两次 flash 写入，嵌入式上加速磨损。
+    // 开发调试时 `cargo run` 直接在终端看彩色输出即可。
     let stdout = ConsoleAppender::builder()
         .encoder(Box::new(PatternEncoder::new(
             "{l} - {d(%Y-%m-%d %H:%M:%S)} - {m}{n}",
@@ -70,29 +69,9 @@ pub fn init_logger() {
         .encoder(Box::new(ColorEncoder))
         .build();
 
-    let size_trigger = SizeTrigger::new(1024 * 1024); // 1MB
-    let window_roller = FixedWindowRoller::builder()
-        .base(1)
-        .build("logs/test.{}.log", 30)
-        .unwrap();
-
-    let compound_policy = CompoundPolicy::new(Box::new(size_trigger), Box::new(window_roller));
-    let file_appender = RollingFileAppender::builder()
-        .encoder(Box::new(PatternEncoder::new(
-            "{l} - {d(%Y-%m-%d %H:%M:%S)} - {m}{n}",
-        )))
-        .build("logs/log.log", Box::new(compound_policy))
-        .unwrap();
-
     let config = Config::builder()
         .appender(Appender::builder().build("stdout", Box::new(stdout)))
-        .appender(Appender::builder().build("file", Box::new(file_appender)))
-        .build(
-            Root::builder()
-                .appender("stdout")
-                .appender("file")
-                .build(LevelFilter::Info),
-        )
+        .build(Root::builder().appender("stdout").build(LevelFilter::Info))
         .unwrap();
 
     let _handle = log4rs::init_config(config).unwrap();

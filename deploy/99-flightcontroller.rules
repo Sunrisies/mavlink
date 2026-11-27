@@ -1,0 +1,26 @@
+# 飞控串口稳定命名方案
+#
+# 背景：CUAV v5 Nano 通过 USB 暴露两个 CDC-ACM 接口（同一物理设备、同一序列号）：
+#   bInterfaceNumber=00 → /dev/ttyACM0（次要口）
+#   bInterfaceNumber=02 → /dev/ttyACM1（MAVLink 口，服务连接的）
+# USB 重枚举（重插/断电重启）后 ACM 编号可能漂移（ACM1→ACM0 或 ACM2），
+# 导致配置里的 /dev/ttyACM1 失效、飞控永远连不上。
+#
+# == 推荐方案：使用 udev 标准 by-id 软链接 ==
+# udev 的 60-serial.rules 会自动为串口设备创建 by-id 软链接，名字含唯一序列号
+# 和接口号，天然稳定且能区分两个接口，无需自定义规则：
+#
+#   /dev/serial/by-id/usb-ArduPilot_CUAVv5Nano_<SN>-if02  →  MAVLink 口
+#   /dev/serial/by-id/usb-ArduPilot_CUAVv5Nano_<SN>-if00  →  次要口
+#
+# 查看本机实际软链接：ls -la /dev/serial/by-id/*CUAV*
+# 配置：MAVLINK_CONN_STR=serial:/dev/serial/by-id/usb-ArduPilot_CUAVv5Nano_<SN>-if02:57600
+#
+# 该路径与 USB 插在哪个口、重枚举成 ACM 几无关，只要设备序列号不变就稳定。
+#
+# == 备选：自定义别名（可选）==
+# 若想要更短的名字（如 /dev/flightcontroller），可写 udev 规则。注意：本设备两个
+# 接口 vendor/product 相同，必须额外区分接口号；实测 ATTRS{bInterfaceNumber}
+# 匹配不生效（该属性不在 tty 设备可匹配属性集内），故自定义别名需按物理 USB 路径
+# （KERNELS，如 C 版 boat_v10 的 raspi_usb.rules）匹配，代价是换 USB 口后需改规则。
+# 综合来看，标准 by-id 软链接更稳，推荐直接使用。

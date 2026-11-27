@@ -1,0 +1,26 @@
+[Unit]
+Description=Sunrise MAVLink Gateway (boat telemetry bridge)
+# 需要网络就绪后才能连 MQTT
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hover
+WorkingDirectory=/home/hover/mavlink
+ExecStart=/home/hover/mavlink/target/debug/sunrise-mavlink-server
+
+# 从 .env 读配置（dotenv 按 cwd 加载，上面 WorkingDirectory 已指向项目根）
+# 自动重启：崩溃/串口拉扯退出后自动拉起，消除 nohup 无守护导致的永久死机
+Restart=always
+RestartSec=5
+# 关闭重启频率上限：串口长时间未就绪时也持续重试，不放弃
+StartLimitIntervalSec=0
+
+# 资源与安全加固
+Nice=5
+# 串口设备访问
+SupplementaryGroups=dialout
+
+[Install]
+WantedBy=multi-user.target
