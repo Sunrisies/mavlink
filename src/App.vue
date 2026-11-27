@@ -16,6 +16,10 @@ const randomWaypointCount = ref(10)
 const waypointsMap = ref<Map<number, Waypoint>>(new Map())
 const isAddMode = ref(false)
 let addModeTimer: NodeJS.Timeout | null = null
+// 指点航行模式：开启后点地图直接发 goto，而非添加航点
+const isGotoMode = ref(false)
+// 飞控正在跟随的当前航点序号（来自 current_wp 事件）
+const currentWp = ref<number | null>(null)
 
 const isTaskRoute = computed(() => routeType.value === "task")
 
@@ -31,7 +35,7 @@ function showNotify(message: string, type: "info" | "success" | "warning" | "err
 }
 
 // ========== MQTT ==========
-const { connectionStatus, telemetry, missionUpload, waypointStats, sendCommand, connectMQTT } =
+const { connectionStatus, telemetry, missionUpload, waypointStats, deviceStatus, sendCommand, connectMQTT } =
   useMqtt(handleWaypointMessage, handleUploadMessage)
 
 // ========== 航线消息处理 ==========
@@ -71,6 +75,19 @@ function handleWaypointMessage(msg: any) {
     return
   }
 
+  if (msg.type === "current_wp") {
+    if (typeof msg.seq === "number") {
+      currentWp.value = msg.seq
+      waypointStats.status = `📍 跟随中：航点 ${msg.seq}`
+    }
+    return
+  }
+  if (msg.type === "wp_completed") {
+    showNotify("✅ 航线已全部跑完", "success", 6000)
+    currentWp.value = null
+    waypointStats.status = "✅ 航线跑完"
+    return
+  }
   if (msg.type === "waypoint_reached") {
     const seq = msg.business_seq ?? msg.seq
     showNotify(`航点 ${seq} 已到达`, "info")
@@ -129,7 +146,28 @@ function handleUploadMessage(msg: any) {
 }
 
 // ========== 航点操作 ==========
+function toggleGotoMode() {
+  isGotoMode.value = !isGotoMode.value
+  if (isGotoMode.value) {
+    waypointStats.status = "指点航行模式：点击地图任意位置让船开过去"
+  } else {
+    waypointStats.status = "已退出指点航行模式"
+  }
+}
+
+function sendGoto(lat: number, lon: number) {
+  const ok = sendCommand({ type: "goto", lat, lon, alt: 0 })
+  if (ok) {
+    showNotify(`已发送指点航行 → ${lat.toFixed(5)}, ${lon.toFixed(5)}`, "info")
+  }
+}
+
 function addWaypoint(lat: number, lon: number) {
+  // 指点航行模式下，地图点击 = 直接发 goto，不添加航点
+  if (isGotoMode.value) {
+    sendGoto(lat, lon)
+    return
+  }
   const seq = Math.max(-1, ...waypointsMap.value.keys()) + 1
   waypointsMap.value.set(seq, {
     seq, lat, lon, alt: 100,
@@ -281,6 +319,28 @@ onBeforeUnmount(() => {
           {{ connectionStatus === "online" ? "已连接" : connectionStatus === "connecting" ? "连接中" : "未连接" }}
         </span>
       </div>
+      <!-- 设备（飞控）在线状态：来自 thing/product/{id}/status -->
+      <div v-if="deviceStatus.state !== 'unknown'"
+        class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+        <span class="w-2 h-2 rounded-full flex-shrink-0" :class="{
+          'bg-green-500 shadow-[0_0_6px_#22c55e80]': deviceStatus.state === 'online',
+          'bg-red-500 shadow-[0_0_6px_#ef444480]': deviceStatus.state === 'offline',
+          'bg-yellow-500 shadow-[0_0_6px_#eab30880] animate-pulse': deviceStatus.state === 'timeout'
+        }"></span>
+        <span class="text-xs text-white/50 font-medium">
+          设备{{ deviceStatus.state === 'online' ? '在线' : deviceStatus.state === 'offline' ? '离线' : deviceStatus.state === 'timeout' ? '心跳超时' : '未知' }}
+          <span v-if="deviceStatus.mavlinkConnected" class="text-green-400/70">· 飞控已连</span>
+          <span v-else class="text-white/30">· 飞控未连</span>
+        </span>
+      </div>
+      <!-- 指点航行开关 -->
+      <button @click="toggleGotoMode"
+        class="w-full px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors"
+        :class="isGotoMode
+          ? 'bg-orange-500/20 border-orange-500/40 text-orange-300'
+          : 'bg-white/[0.04] border-white/[0.06] text-white/50 hover:bg-white/[0.07]'">
+        {{ isGotoMode ? "🧭 指点航行中 — 点地图前往 / 点此退出" : "🧭 指点航行" }}
+      </button>
       <TelemetryPanel :telemetry="telemetry" />
     </div>
 
