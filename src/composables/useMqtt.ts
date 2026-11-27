@@ -80,7 +80,7 @@ export function useMqtt(
   onWaypointMsg: WaypointMessageHandler,
   onUploadMsg: UploadMessageHandler,
   onEvent?: EventHandler,
-  onFeedback?: EventHandler
+  onFeedback?: (event:any)=>boolean | void
 ) {
   const connectionStatus = ref<"connecting" | "online" | "offline" | "error">("connecting")
   const lastUpdateTime = ref("--:--:--")
@@ -186,9 +186,8 @@ export function useMqtt(
   }
 
   // ========== 遥测消息处理 ==========
-  function processMavlinkMessage(payloadStr: string) {
+  function processMavlinkMessage(obj: any) {
     try {
-      const obj = JSON.parse(payloadStr)
       const msgType = obj.message_type
       const data = obj.data || {}
       switch (msgType) {
@@ -296,7 +295,7 @@ export function useMqtt(
       }
       updateLastUpdateTime()
     } catch (e) {
-      console.warn("遥测解析错误", e, payloadStr)
+      console.warn("遥测解析错误", e)
     }
   }
 
@@ -305,18 +304,18 @@ export function useMqtt(
     const resource=commandObj.resource || (['arm','set_mode','goto'].includes(commandObj.type)?'control':'mission')
     if (!client || !client.connected) {
       console.warn("MQTT 未连接，无法发送指令")
-      onFeedback?.({type:'operation_error',operation:commandObj.type,resource,error:'MQTT 未连接，请检查网络'})
+      onFeedback?.({type:'operation_error',operation:commandObj.type,resource,request_id:commandObj.request_id,error:'MQTT 未连接，请检查网络'})
       return false
     }
     if (!boatId.value) {
       console.warn("尚未发现设备（boat_id），无法发送指令")
-      onFeedback?.({type:'operation_error',operation:commandObj.type,resource,error:'尚未发现设备'})
+      onFeedback?.({type:'operation_error',operation:commandObj.type,resource,request_id:commandObj.request_id,error:'尚未发现设备'})
       return false
     }
     const topic = `${T}/${boatId.value}/commands`
     const payload = JSON.stringify(commandObj)
     client.publish(topic, payload, { qos: 1 }, (err) => {
-      if (err) {console.error("发送指令失败", err);onFeedback?.({type:'operation_error',operation:commandObj.type,resource,error:err.message})}
+      if (err) {console.error("发送指令失败", err);onFeedback?.({type:'operation_error',operation:commandObj.type,resource,request_id:commandObj.request_id,error:err.message})}
       else console.log("指令已发送 →", topic, commandObj)
     })
     return true
@@ -348,12 +347,14 @@ export function useMqtt(
       if (!sourceId || sourceId !== CONFIGURED_BOAT_ID) return
       boatId.value = CONFIGURED_BOAT_ID
       const payload = message.toString()
-      try { onFeedback?.(JSON.parse(payload)) } catch { /* Non-JSON messages do not carry operation feedback. */ }
+      let obj:any
+      try {obj=JSON.parse(payload)} catch {return}
+      if(!obj || typeof obj!=='object' || onFeedback?.(obj)===false)return
 
       // 设备上下线状态
       if (topic.endsWith("/status")) {
         try {
-          processDeviceStatus(JSON.parse(payload))
+          processDeviceStatus(obj)
         } catch {
           /* 忽略非 JSON 状态 */
         }
@@ -362,7 +363,6 @@ export function useMqtt(
       // 飞控事件（STATUSTEXT 错误日志等）
       if (topic.endsWith("/events")) {
         try {
-          const obj = JSON.parse(payload)
           if (obj.type==='mavlink_connected' || obj.type==='mavlink_disconnected') {
             processDeviceStatus({...obj,state:'online',mavlink_connected:obj.type==='mavlink_connected'})
           }
@@ -375,7 +375,7 @@ export function useMqtt(
       // 航线读取结果
       if (topic.endsWith("/waypoints/list")) {
         try {
-          onWaypointMsg(JSON.parse(payload))
+          onWaypointMsg(obj)
         } catch {
           /* 忽略 */
         }
@@ -384,7 +384,7 @@ export function useMqtt(
       // 航线写入进度
       if (topic.endsWith("/waypoints/upload")) {
         try {
-          onUploadMsg(JSON.parse(payload))
+          onUploadMsg(obj)
         } catch {
           /* 忽略 */
         }
@@ -395,7 +395,7 @@ export function useMqtt(
         const id = boatIdFromTopic(topic)
         if (id) boatId.value = id
       }
-      processMavlinkMessage(payload)
+      processMavlinkMessage(obj)
     })
     client.on("error", (err) => {
       console.error(err)

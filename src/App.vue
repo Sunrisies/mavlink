@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from "vue"
+import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from "vue"
 import MapPanel from "./components/MapPanel.vue"
 import FencePanel from "./components/FencePanel.vue"
 import type { FencePolygon } from "./components/FencePanel.vue"
@@ -20,6 +20,16 @@ const isLoadingWaypoints = ref(false)
 const isFetchRequested = ref(false)
 const randomWaypointCount = ref(10)
 const waypointsMap = ref<Map<number, Waypoint>>(new Map())
+const mapPanel=ref<InstanceType<typeof MapPanel> | null>(null)
+const pendingDownloaded=new Map<number,Waypoint>()
+const receivedSequences=new Set<number>()
+let downloadRenderTimer:ReturnType<typeof setTimeout> | undefined
+function flushDownloaded() {
+  clearTimeout(downloadRenderTimer);downloadRenderTimer=undefined
+  for(const [seq,wp] of pendingDownloaded)waypointsMap.value.set(seq,wp)
+  pendingDownloaded.clear()
+}
+function fitRoute(){void nextTick(()=>mapPanel.value?.renderWaypointsOnMap(true))}
 const isAddMode = ref(false)
 let addModeTimer: NodeJS.Timeout | null = null
 // 指点航行模式：开启后点地图直接发 goto，而非添加航点
@@ -83,8 +93,9 @@ function handleWaypointMessage(msg: any) {
     isLoadingWaypoints.value = true
     downloadStats.start()
     waypointsMap.value.clear()
+    clearTimeout(downloadRenderTimer);downloadRenderTimer=undefined;pendingDownloaded.clear();receivedSequences.clear()
     if (typeof msg.name === "string" && msg.name) missionName.value = msg.name
-    if (msg.route_type === "task") routeType.value = "task"
+    if (msg.route_type === "task" || msg.route_type==='route') routeType.value = msg.route_type
     waypointStats.status = (Number(msg.total) || 0) === 0
       ? "正在读取空航线..."
       : `正在读取航线（共 ${msg.total} 个航点）...`
@@ -93,6 +104,8 @@ function handleWaypointMessage(msg: any) {
 
   if (msg.type === "waypoints_complete") {
     if (!isLoadingWaypoints.value) return
+    if(msg.route_type==='task'||msg.route_type==='route')routeType.value=msg.route_type
+    clearTimeout(downloadRenderTimer);downloadRenderTimer=undefined;pendingDownloaded.clear()
     if (typeof msg.name === "string" && msg.name) missionName.value = msg.name
     if (Array.isArray(msg.waypoints)) {
       waypointsMap.value.clear()
@@ -109,6 +122,7 @@ function handleWaypointMessage(msg: any) {
       })
     }
     downloadStats.stop(waypointsMap.value.size)
+    fitRoute()
     isLoadingWaypoints.value = false
     isFetchRequested.value = false
     waypointStats.status = `✅ 完成！共 ${waypointsMap.value.size} 个航点`
@@ -117,7 +131,7 @@ function handleWaypointMessage(msg: any) {
 
   if (msg.type === "current_wp") {
     if (typeof msg.seq === "number") {
-      currentWp.value = msg.seq
+      currentWp.value = msg.business_seq ?? msg.seq
       waypointStats.status = `📍 跟随中：航点 ${msg.seq}`
     }
     return
@@ -146,7 +160,7 @@ function handleWaypointMessage(msg: any) {
     if (!isLoadingWaypoints.value) return
     const wp = msg.data
     if (wp && typeof wp.seq === "number" && typeof wp.lat === "number" && typeof wp.lon === "number") {
-      waypointsMap.value.set(wp.seq, {
+      pendingDownloaded.set(wp.seq, {
         seq: wp.seq,
         lat: wp.lat,
         lon: wp.lon,
@@ -155,7 +169,9 @@ function handleWaypointMessage(msg: any) {
         hold_time_s: Number(wp.hold_time_s) || 0,
         speed_m_s: wp.speed_m_s ?? null
       })
-      downloadStats.update(waypointsMap.value.size)
+      receivedSequences.add(wp.seq)
+      downloadStats.update(receivedSequences.size)
+      downloadRenderTimer ??= setTimeout(flushDownloaded,100)
     }
   }
 }
@@ -299,6 +315,9 @@ function startFetch() {
 
 function stopFetch() {
   if (!isFetchRequested.value) return
+  flushDownloaded()
+  operations.cancel({type:'get_list'},'用户停止读取','info')
+  sendCommand({type:'cancel_operation'})
   downloadStats.stop()
   isFetchRequested.value = false
   isLoadingWaypoints.value = false
@@ -329,6 +348,7 @@ function generateRandom() {
     })
   }
   waypointStats.status = `✅ 已随机生成 ${count} 个航点`
+  fitRoute()
   showNotify(`已生成 ${count} 个航点，尚未写入飞控`,'success')
 }
 
@@ -348,6 +368,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(downloadRenderTimer)
   clearInterval(fenceClockTimer)
   operations.dispose()
   if(notifyTimer)clearTimeout(notifyTimer)
@@ -358,6 +379,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="h-full w-full relative">
     <MapPanel
+      ref="mapPanel"
       :fences="fencePolygons"
       :home="homePosition"
       :waypoints="waypointsMap"

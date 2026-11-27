@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onBeforeUnmount } from "vue"
+import { ref, computed } from "vue"
 export interface FenceVertex { lat: number; lon: number }
 export interface FencePolygon { shape: "polygon"; rule: "inclusion" | "exclusion"; vertices: FenceVertex[] }
 const emit = defineEmits<{
@@ -29,8 +29,6 @@ function setHome() {
   send('set_home',{lat:homeLat.value,lon:homeLon.value,alt:homeAlt.value})
 }
 const visible = computed(() => [...polygons.value, ...(draft.value.length ? [{ shape: "polygon" as const, rule: rule.value, vertices: draft.value }] : [])])
-let timer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(timer))
 function update() { emit("change", visible.value) }
 function draw() {
   drawing.value = !drawing.value
@@ -49,7 +47,6 @@ function send(type: string, extra: Record<string, unknown> = {}) {
   if (type === "set_list" && (!polygons.value.length || draft.value.length)) { status.value="请先完成围栏绘制"; return }
   busy.value=true; status.value="等待飞控确认…"
   emit("command", { type, resource:"fence", ...extra })
-  timer=setTimeout(() => { busy.value=false; status.value="操作超时，请检查连接后重试" }, 20000)
 }
 function receive(msg: any) {
   if (msg.resource !== "fence") return
@@ -58,16 +55,16 @@ function receive(msg: any) {
     breach.value=msg
     breachUpdated.value=new Date().toLocaleTimeString('zh-CN')
     if (!msg.confirmed) return
-    clearTimeout(timer); busy.value=false; status.value='已读取飞控越界状态'; return
+    busy.value=false; status.value='已读取飞控越界状态'; return
   }
   if (msg.type === 'home_position') {
     homeLat.value=msg.lat; homeLon.value=msg.lon; homeAlt.value=msg.alt
     emit('home',{lat:msg.lat,lon:msg.lon,alt:msg.alt})
     if (!msg.confirmed) return
-    clearTimeout(timer); busy.value=false; status.value='Home 已回读确认'; return
+    busy.value=false; status.value='Home 已回读确认'; return
   }
   if (msg.type === "upload_progress") { status.value=`围栏发送进度 ${msg.seq+1}/${msg.total}`; return }
-  clearTimeout(timer); busy.value=false
+  busy.value=false
   if (msg.type === 'action_complete') {
     action.value=msg.action; status.value=`越界动作已确认：${actionOptions.find(v=>v.value===msg.action)?.label || msg.action}`
   } else if (msg.type === "waypoints_complete") {

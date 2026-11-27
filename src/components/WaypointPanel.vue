@@ -31,7 +31,7 @@ const emit = defineEmits<{
 
 const waypointActionOptions = [
   { label: "无动作", value: "none" },
-  { label: "手动接管", value: "manual" },
+  { label: "手动接管（当前 Rover 任务不支持）", value: "manual", disabled:true },
   { label: "停留等待", value: "hold" },
   { label: "返航结束", value: "rtl" }
 ]

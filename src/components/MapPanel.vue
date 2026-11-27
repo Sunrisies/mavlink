@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, watch } from "vue"
+import { onMounted, onBeforeUnmount, watch } from "vue"
 import * as L from "leaflet"
 import type { LatLngExpression } from "leaflet"
 import type { Waypoint, WaypointAction } from "../types"
@@ -21,6 +21,13 @@ let waypointsLayer: L.LayerGroup | null = null
 let polylineLayer: L.Polyline | null = null
 let fenceLayer: L.LayerGroup | null = null
 let homeMarker: L.CircleMarker | null = null
+const markers=new Map<number,{marker:L.CircleMarker;signature:string}>()
+let renderTimer:ReturnType<typeof setTimeout> | undefined
+function scheduleRender() {
+  if(renderTimer) return
+  renderTimer=setTimeout(()=>{renderTimer=undefined;renderWaypointsOnMap()},100)
+}
+onBeforeUnmount(()=>{clearTimeout(renderTimer);map?.remove();map=null;markers.clear()})
 function renderHome() {
   homeMarker?.remove(); homeMarker=null
   if (!map || !props.home) return
@@ -60,7 +67,7 @@ type TMapType = "vec" | "cva" | "img" | "cia" | "ter" | "cta" | "ibo" | "eva" | 
 
 function addTMap(layer: TMapType) {
   const cvaLayer = L.tileLayer(
-    `http://t0.tianditu.gov.cn/DataServer?T=${layer}_w&x={x}&y={y}&l={z}&tk=6460c0045a3ab09f33e9f40c2d1d36a4`,
+    `https://t0.tianditu.gov.cn/DataServer?T=${layer}_w&x={x}&y={y}&l={z}&tk=6460c0045a3ab09f33e9f40c2d1d36a4`,
     { noWrap: true }
   )
   return cvaLayer.addTo(map!)
@@ -87,25 +94,27 @@ onMounted(() => {
 watch(
   () => [props.waypoints, props.isTaskRoute],
   () => {
-    renderWaypointsOnMap()
+    scheduleRender()
   },
   { deep: true }
 )
 
-function renderWaypointsOnMap() {
+function renderWaypointsOnMap(fit=false) {
   if (!map) return
 
-  if (waypointsLayer) {
-    waypointsLayer.clearLayers()
-  } else {
-    waypointsLayer = L.layerGroup().addTo(map)
+  waypointsLayer ??= L.layerGroup().addTo(map)
+  for(const [seq,entry] of markers) {
+    if(!props.waypoints.has(seq)){waypointsLayer.removeLayer(entry.marker);markers.delete(seq)}
   }
-  polylineLayer = null
 
   const waypoints = Array.from(props.waypoints.values())
     .sort((a, b) => a.seq - b.seq)
 
   waypoints.forEach((wp) => {
+    const signature=JSON.stringify(wp)
+    const previous=markers.get(wp.seq)
+    if(previous?.signature===signature)return
+    if(previous)waypointsLayer!.removeLayer(previous.marker)
     const color = actionColorMap[wp.action] || "#ff7800"
 
     const circleMarker = L.circleMarker([wp.lat, wp.lon], {
@@ -116,6 +125,7 @@ function renderWaypointsOnMap() {
       opacity: 1,
       fillOpacity: 0.8
     }).addTo(waypointsLayer!)
+    markers.set(wp.seq,{marker:circleMarker,signature})
 
     const actionText = wp.action !== "none"
       ? `<br>动作: ${actionLabelMap[wp.action]}`
@@ -135,12 +145,14 @@ function renderWaypointsOnMap() {
 
   if (waypoints.length >= 2) {
     const coordinates = waypoints.map((wp) => [wp.lat, wp.lon]) as LatLngExpression[]
-    polylineLayer = L.polyline(coordinates, {
-      color: props.isTaskRoute ? "#3b82f6" : "red"
-    }).addTo(waypointsLayer!)
-    map.fitBounds(polylineLayer.getBounds(), { padding: [30, 30] })
+    if(polylineLayer)polylineLayer.setLatLngs(coordinates).setStyle({color:props.isTaskRoute?'#3b82f6':'red'})
+    else polylineLayer = L.polyline(coordinates, {color:props.isTaskRoute?'#3b82f6':'red'}).addTo(waypointsLayer!)
+    if(fit)map.fitBounds(polylineLayer.getBounds(), { padding: [30, 30] })
   } else if (waypoints.length === 1) {
-    map.setView([waypoints[0].lat, waypoints[0].lon], Math.max(map.getZoom(), 13))
+    polylineLayer?.remove();polylineLayer=null
+    if(fit)map.setView([waypoints[0].lat, waypoints[0].lon], Math.max(map.getZoom(), 13))
+  } else {
+    polylineLayer?.remove();polylineLayer=null
   }
 }
 
