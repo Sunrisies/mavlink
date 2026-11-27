@@ -1,3 +1,4 @@
+mod fence;
 #[cfg(feature = "gpio")]
 mod gpio;
 #[cfg(feature = "trace-upload")]
@@ -106,7 +107,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or_default()
             .as_millis()
     );
-    log::info!("设备 BoatID: {}，boot_id={}，MAC 来源: /sys/class/net/eth0/address", boat_id, boot_id);
+    log::info!("设备 BoatID: {}，boot_id={}（优先 BOAT_ID，否则使用 eth0 MAC）", boat_id, boot_id);
 
     let (client, mut eventloop) = setup_mqtt(&boat_id, &boot_id, &config)?;
     // 2. 创建消息通道
@@ -131,7 +132,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut i = 0usize;
         loop {
             match mavlink::connect::<MavMessage>(&conn_str_for_supervisor) {
-                Ok(conn) => {
+                Ok(mut conn) => {
+                    conn.set_protocol_version(mavlink::MavlinkVersion::V2);
                     diag_for_supervisor.note_fc_connected();
                     log::info!("✅ 已连接到飞控: {conn_str_for_supervisor}");
                     let vehicle: Arc<Box<dyn MavConnection<MavMessage> + Send + Sync>> = Arc::new(Box::new(conn));
@@ -210,6 +212,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         while let Some(ev) = mission_event_rx.recv().await {
             use crate::mavlink_actor::MissionEvent;
             let (topic, payload) = match ev {
+                MissionEvent::Fence(v) => {
+                    let topic = if v["type"] == "waypoints_complete" { state.topic_waypoints_list.clone() } else { state.topic_waypoints_upload.clone() };
+                    (topic, v)
+                }
                 MissionEvent::DownloadStart { total } => (
                     state.topic_waypoints_list.clone(),
                     json!({
@@ -337,24 +343,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 让出 CPU 给信号处理，避免原来的内联 sleep 把 select 卡住（最长 60s）。
     let mut next_retry_at: Option<tokio::time::Instant> = None;
 
-    // 定期发送设备状态（每 30 秒）
+    // 每秒检查连接变化，变化立即上报；普通设备心跳仍每 30 秒发送。
     {
         let client_clone_status = client.clone();
         let client_events_status = client.clone();
         tokio::spawn(async move {
             let state = state_for_status;
-            let mut interval = tokio::time::interval(Duration::from_secs(30));
-            interval.tick().await; // 跳过立即触发，等待首个周期
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            let mut last_status = std::time::Instant::now() - Duration::from_secs(30);
             let mut previous_mavlink = false;
             loop {
                 interval.tick().await;
                 let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
                 let connected = state.mavlink_healthy();
-                if connected != previous_mavlink {
+                let changed = connected != previous_mavlink;
+                if changed {
                     let event = json!({"type": if connected { "mavlink_connected" } else { "mavlink_disconnected" }, "boat_id": state.boat_id, "boot_id": state.boot_id, "timestamp": now_ms});
                     let _ = client_events_status.publish(state.topic_events.clone(), QoS::AtLeastOnce, false, serde_json::to_vec(&event).unwrap()).await;
                     previous_mavlink = connected;
                 }
+                if !changed && last_status.elapsed() < Duration::from_secs(30) {continue;}
+                last_status = std::time::Instant::now();
                 let status_json = json!({
                     "boat_id": state.boat_id,
                     "boot_id": state.boot_id,
@@ -419,6 +428,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let topic_str = String::from_utf8_lossy(&publish.topic).to_string();
                         if topic_str == state.topic_commands {
                             // 2. 尝试解析 payload 为 JSON
+                            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&publish.payload) {
+                                if v["resource"] == "fence" {
+                                    if let Err(e) = mavlink_actor_tx.send(MavlinkActorMessage::FenceCommand(v)).await { log::error!("围栏命令失败: {e}"); }
+                                    continue;
+                                }
+                            }
                             match serde_json::from_slice::<Payload>(&publish.payload) {
                                 Ok(payload) => {
                                     match payload {
@@ -644,6 +659,11 @@ fn mavlink_receiver_thread(
                         | MavMessage::MISSION_REQUEST(_)
                         | MavMessage::MISSION_REQUEST_INT(_)
                         | MavMessage::MISSION_ACK(_)
+                        | MavMessage::COMMAND_ACK(_)
+                        | MavMessage::PARAM_VALUE(_)
+                        | MavMessage::HOME_POSITION(_)
+                        | MavMessage::FENCE_STATUS(_)
+                        | MavMessage::SYS_STATUS(_)
                         | MavMessage::MISSION_CURRENT(_)
                         | MavMessage::MISSION_ITEM_REACHED(_)
                 );

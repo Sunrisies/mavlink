@@ -172,7 +172,7 @@ pub async fn send_mqtt_data(
                     "vx": data.vx as f32 / 100.0,
                     "vy": data.vy as f32 / 100.0,
                     "vz": data.vz as f32 / 100.0,
-                    "hdg": data.hdg as f32 / 100.0,
+                    "hdg": if data.hdg == u16::MAX { None } else { Some(data.hdg as f32 / 100.0) },
                 }
             })
         }
@@ -195,6 +195,27 @@ pub async fn send_mqtt_data(
                 }
             })
         }
+        MavMessage::SYS_STATUS(data) => {
+            let mut value=serde_json::to_value(data)?;
+            let flag=1u32<<20;
+            let present=data.onboard_control_sensors_present.bits() & flag != 0;
+            value["fence_enabled"]=json!(if present {Some(data.onboard_control_sensors_enabled.bits() & flag != 0)} else {None});
+            value["fence_healthy"]=json!(if present {Some(data.onboard_control_sensors_health.bits() & flag != 0)} else {None});
+            json!({"header":{"system_id":header.system_id,"component_id":header.component_id,"sequence":header.sequence},"message_type":"SYS_STATUS","data":value})
+        }
+        MavMessage::STATUSTEXT(data) => {
+            json!({
+                "header": {"system_id":header.system_id,"component_id":header.component_id,"sequence":header.sequence},
+                "message_type":"STATUSTEXT",
+                "data": {
+                    "severity": data.severity as u8,
+                    "text": String::from_utf8_lossy(&*data.text).trim_end_matches('\0'),
+                    "id":data.id,
+                    "chunk_seq":data.chunk_seq,
+                    "complete":data.text.iter().any(|b|*b==0),
+                }
+            })
+        }
         _ => {
             // 对于其他消息类型，使用通用转换
             let data_value = serde_json::to_value(msg)?;
@@ -209,7 +230,7 @@ pub async fn send_mqtt_data(
             })
         }
     };
-    // log::info!("-----------收到 MAVLink 消息: {payload:?},数据");
+    //log::info!("-----------收到 MAVLink 消息: {payload:?},数据");
     let payload_str = serde_json::to_string(&payload).unwrap_or_else(|e| {
         log::error!("序列化 JSON 失败: {e}");
         "{}".to_string()

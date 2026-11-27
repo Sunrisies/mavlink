@@ -37,6 +37,7 @@ pub enum MavlinkActorMessage {
     // MAVLink 消息。Box 装箱以缩小枚举尺寸（MavMessage 含数百变体、体积大），
     // 让通道每个槽位更省内存（嵌入式友好）。
     MavlinkMessage(Box<(MavHeader, MavMessage)>),
+    FenceCommand(serde_json::Value),
     RequestWaypointList, // 请求航点列表
     ArmDisarm { arm: bool },
     SetMode { mode: String },                     // 设置飞行模式
@@ -66,6 +67,7 @@ pub enum MissionState {
 /// Actor 对外发出的任务事件；MQTT 发布侧只消费事件，不再维护第二份任务状态。
 #[derive(Debug, Clone)]
 pub enum MissionEvent {
+    Fence(serde_json::Value),
     DownloadStart { total: u16 },
     Waypoint { total: u16, wp: Waypoint },
     DownloadComplete { waypoints: Vec<Waypoint> },
@@ -84,8 +86,10 @@ pub enum MissionEvent {
 // 定义 MavlinkActor
 pub struct MavlinkActor {
     vehicle: Arc<Box<dyn MavConnection<MavMessage> + Send + Sync>>,
+    fence: crate::fence::FenceTransfer,
     state: MissionState,
     pending_download: bool,
+    goto_pending: bool,
     events: mpsc::Sender<MissionEvent>,
     /// 当前活动航线的真实航点数（不含 HOME）。用于判定是否跑完最后一点。
     /// 来源：上传时的 waypoints.len()，或下载时 MISSION_COUNT-1。
@@ -99,8 +103,10 @@ impl MavlinkActor {
     ) -> Self {
         Self {
             vehicle,
+            fence: Default::default(),
             state: MissionState::Idle,
             pending_download: false,
+            goto_pending: false,
             events,
             active_mission_len: 0,
         }
@@ -114,11 +120,22 @@ impl MavlinkActor {
     }
 
     pub async fn run(mut self, mut rx: mpsc::Receiver<MavlinkActorMessage>) -> Result<()> {
+        let mut fence_tick = tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
             tokio::select! {
+                _ = fence_tick.tick() => {
+                    if let Some(v) = self.fence.tick() { self.emit(MissionEvent::Fence(v)); }
+                }
                 // 处理 Actor 消息
                 Some(msg) = rx.recv() => {
                     match msg {
+                        MavlinkActorMessage::FenceCommand(v) => {
+                            if self.fence.busy() || !matches!(self.state, MissionState::Idle) {
+                                self.emit(MissionEvent::Fence(serde_json::json!({"resource":"fence","type":"upload_error","error":"任务操作进行中，请等待完成"})));
+                            } else if let Err(e) = self.fence.command(self.vehicle.as_ref().as_ref(), v) {
+                                let v = self.fence.fail(e); self.emit(MissionEvent::Fence(v));
+                            }
+                        }
                      MavlinkActorMessage::MavlinkMessage(mav) => {
                             let (header, msg) = *mav;
                             // 处理 MAVLink 消息
@@ -152,6 +169,14 @@ impl MavlinkActor {
     }
 
     fn handle_mavlink_message(&mut self, _header: MavHeader, msg: MavMessage) -> Result<()> {
+        if crate::fence::FenceTransfer::is_fence(&msg) || matches!(msg, MavMessage::SYS_STATUS(_) | MavMessage::COMMAND_ACK(_) | MavMessage::PARAM_VALUE(_) | MavMessage::HOME_POSITION(_) | MavMessage::FENCE_STATUS(_)) {
+            match self.fence.handle(self.vehicle.as_ref().as_ref(), _header, &msg) {
+                Ok(Some(v)) => self.emit(MissionEvent::Fence(v)),
+                Err(e) => { let v=self.fence.fail(e); self.emit(MissionEvent::Fence(v)); }
+                _ => {}
+            }
+            if crate::fence::FenceTransfer::is_fence(&msg) { return Ok(()); }
+        }
         // 根据消息类型处理状态转换
         match msg {
             MavMessage::MISSION_COUNT(cnt) => {
@@ -177,6 +202,7 @@ impl MavlinkActor {
                                 target_system: DEFAULT_TARGET_SYSTEM_ID,
                                 target_component: DEFAULT_TARGET_COMPONENT_ID,
                                 seq: 0,
+                        ..Default::default()
                             });
                             if let Err(e) = self.vehicle.send_default(&req) {
                                 log::error!("发送 MISSION_REQUEST_INT 失败: {}", e);
@@ -226,6 +252,7 @@ impl MavlinkActor {
                                 target_system: DEFAULT_TARGET_SYSTEM_ID,
                                 target_component: DEFAULT_TARGET_COMPONENT_ID,
                                 seq: following_seq,
+                        ..Default::default()
                             });
                             if let Err(e) = self.vehicle.send_default(&req) {
                                 log::error!("发送下一个 MISSION_REQUEST_INT 失败: {}", e);
@@ -293,8 +320,24 @@ impl MavlinkActor {
                 self.handle_mission_request(req.seq)?;
             }
             // 加解锁
-            MavMessage::COMMAND_ACK(_ack) => {
-                // log::info!("收到解锁/上锁响应: {ack:?}");
+            MavMessage::COMMAND_ACK(ack) => {
+                if _header.system_id != u32::from(DEFAULT_TARGET_SYSTEM_ID) || _header.component_id>1 {return Ok(());}
+                use mavlink::dialects::ardupilotmega::MavResult;
+                let operation=match ack.command {MAV_CMD_COMPONENT_ARM_DISARM=>Some("arm"),MAV_CMD_DO_SET_MODE=>Some("set_mode"),_=>None};
+                if ack.result!=MavResult::MAV_RESULT_IN_PROGRESS {
+                    if let Some(operation)=operation {
+                        self.emit(MissionEvent::Fence(serde_json::json!({"resource":"control","type":"operation_result","operation":operation,"success":ack.result==MavResult::MAV_RESULT_ACCEPTED,"error":format!("飞控返回 {:?}",ack.result)})));
+                    }
+                }
+            }
+            MavMessage::MISSION_ACK(ack) if self.goto_pending && matches!(self.state,MissionState::Idle) => {
+                self.goto_pending=false;
+                self.emit(MissionEvent::Fence(serde_json::json!({"resource":"control","type":"operation_result","operation":"goto","success":ack.mavtype==mavlink::dialects::ardupilotmega::MavMissionResult::MAV_MISSION_ACCEPTED,"error":format!("飞控返回 {:?}",ack.mavtype)})));
+            }
+            MavMessage::MISSION_ACK(ack) if ack.mavtype != mavlink::dialects::ardupilotmega::MavMissionResult::MAV_MISSION_ACCEPTED => {
+                self.state=MissionState::Idle;
+                self.pending_download=false;
+                self.emit(MissionEvent::Fence(serde_json::json!({"resource":"mission","type":"upload_error","error":format!("飞控拒绝任务操作: {:?}",ack.mavtype)})));
             }
             MavMessage::MISSION_ACK(_ack) => match &self.state {
                 MissionState::Clearing => {
@@ -346,6 +389,7 @@ impl MavlinkActor {
                         x: 0,
                         y: 0,
                         z: 0.0,
+                        ..Default::default()
                     });
                     if let Err(e) = self.vehicle.send_default(&item) {
                         log::error!("发送 HOME 项失败: {}", e);
@@ -375,6 +419,7 @@ impl MavlinkActor {
                         x: (wp.lat * 1e7) as i32,
                         y: (wp.lon * 1e7) as i32,
                         z: wp.alt,
+                        ..Default::default()
                     });
                     if let Err(e) = self.vehicle.send_default(&item) {
                         log::error!("发送航点失败: {}", e);
@@ -398,6 +443,7 @@ impl MavlinkActor {
     }
 
     fn handle_set_waypoint_list(&mut self, waypoints: Vec<Waypoint>) -> Result<()> {
+        if self.fence.busy() { log::warn!("围栏操作进行中，暂不处理航线操作"); return Ok(()); }
         log::info!("收到设置航点列表请求，共 {} 个航点", waypoints.len());
         if !matches!(self.state, MissionState::Idle) {
             log::warn!("任务操作正在进行，拒绝并发写入航线请求");
@@ -423,6 +469,7 @@ impl MavlinkActor {
     }
 
     fn handle_clear_waypoint_list(&mut self) -> Result<()> {
+        if self.fence.busy() { log::warn!("围栏操作进行中，暂不处理航线操作"); return Ok(()); }
         if !matches!(self.state, MissionState::Idle) {
             log::warn!("任务操作正在进行，拒绝清除航线请求");
             return Ok(());
@@ -432,6 +479,7 @@ impl MavlinkActor {
         let clear_msg = MavMessage::MISSION_CLEAR_ALL(MISSION_CLEAR_ALL_DATA {
             target_system: DEFAULT_TARGET_SYSTEM_ID,
             target_component: DEFAULT_TARGET_COMPONENT_ID,
+                        ..Default::default()
         });
         if let Err(e) = self.vehicle.send_default(&clear_msg) {
             log::error!("发送清除航点命令失败: {}", e);
@@ -444,6 +492,9 @@ impl MavlinkActor {
     /// 指点航行：飞控需处于 GUIDED 模式，发 MISSION_ITEM_INT(current=2) 让它朝目标点开。
     /// 对应 C 版 `VcsMav::simple_goto`。
     fn handle_goto(&mut self, lat: f64, lon: f64, alt: f32) -> Result<()> {
+        if self.fence.busy() || !matches!(self.state,MissionState::Idle) {
+            self.emit(MissionEvent::Fence(serde_json::json!({"resource":"control","type":"operation_error","operation":"goto","error":"任务传输进行中，请稍后重试"})));return Ok(());
+        }
         log::info!("收到指点航行: lat={lat} lon={lon} alt={alt}");
         let item = MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
             target_system: DEFAULT_TARGET_SYSTEM_ID,
@@ -460,9 +511,13 @@ impl MavlinkActor {
             x: (lat * 1e7) as i32,
             y: (lon * 1e7) as i32,
             z: alt,
+                        ..Default::default()
         });
         if let Err(e) = self.vehicle.send_default(&item) {
             log::error!("发送指点航行失败: {}", e);
+            self.emit(MissionEvent::Fence(serde_json::json!({"resource":"control","type":"operation_error","operation":"goto","error":e.to_string()})));
+        } else {
+            self.goto_pending=true;
         }
         Ok(())
     }
@@ -473,6 +528,7 @@ impl MavlinkActor {
             target_system: DEFAULT_TARGET_SYSTEM_ID,
             target_component: DEFAULT_TARGET_COMPONENT_ID,
             count: (waypoints.len() + 1) as u16,
+                        ..Default::default()
         });
         if let Err(e) = self.vehicle.send_default(&count_msg) {
             log::error!("发送航点数量失败: {}", e);
@@ -482,6 +538,7 @@ impl MavlinkActor {
     }
 
     fn handle_request_waypoint_list(&mut self) -> Result<()> {
+        if self.fence.busy() { log::warn!("围栏操作进行中，暂不处理航线操作"); return Ok(()); }
         log::info!("收到航点列表请求命令");
         match self.state {
             MissionState::Idle => self.send_mission_request_list(),
@@ -503,6 +560,7 @@ impl MavlinkActor {
         let req = MavMessage::MISSION_REQUEST_LIST(MISSION_REQUEST_LIST_DATA {
             target_system: DEFAULT_TARGET_SYSTEM_ID,
             target_component: DEFAULT_TARGET_COMPONENT_ID,
+                        ..Default::default()
         });
         if let Err(e) = self.vehicle.send_default(&req) {
             log::error!("发送 MISSION_REQUEST_LIST 失败: {}", e);
@@ -530,6 +588,7 @@ impl MavlinkActor {
         });
         if let Err(e) = self.vehicle.send_default(&msg) {
             log::error!("发送解锁/上锁命令失败: {}", e);
+            self.emit(MissionEvent::Fence(serde_json::json!({"resource":"control","type":"operation_error","operation":"arm","error":e.to_string()})));
         }
         Ok(())
     }
@@ -552,6 +611,7 @@ impl MavlinkActor {
             "INITIALISING" => RoverMode::ROVER_MODE_INITIALIZING as u16,
             _ => {
                 log::warn!("未知的飞行模式: {}", mode);
+                self.emit(MissionEvent::Fence(serde_json::json!({"resource":"control","type":"operation_error","operation":"set_mode","error":format!("Rover 不支持模式 {mode}")})));
                 return Ok(());
             }
         };
@@ -571,6 +631,7 @@ impl MavlinkActor {
         });
         if let Err(e) = self.vehicle.send_default(&msg) {
             log::error!("发送模式切换命令失败: {}", e);
+            self.emit(MissionEvent::Fence(serde_json::json!({"resource":"control","type":"operation_error","operation":"set_mode","error":e.to_string()})));
         };
         Ok(())
     }
@@ -613,6 +674,7 @@ pub fn request_streams() -> Vec<mavlink::dialects::ardupilotmega::MavMessage> {
         (24,  500_000.0),  // GPS_RAW_INT              2 Hz
         (1,   500_000.0),  // SYS_STATUS               2 Hz
         (147, 1_000_000.0),// BATTERY_STATUS           1 Hz
+        (162, 1_000_000.0),// FENCE_STATUS             1 Hz
         (29,  500_000.0),  // SCALED_PRESSURE          2 Hz
         (100, 500_000.0),  // SCALED_IMU               2 Hz
         (37,  200_000.0),  // SERVO_OUTPUT_RAW         5 Hz

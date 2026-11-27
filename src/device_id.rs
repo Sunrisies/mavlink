@@ -1,10 +1,21 @@
-//! 本机设备 ID：eth0 MAC 地址最后三组去掉冒号。
+//! 本机设备 ID：优先使用 BOAT_ID，否则使用 eth0 MAC 地址。
 
 use std::fs;
 
 /// 从 `/sys/class/net/eth0/address` 生成设备 ID。
 /// 例如 `dc:a6:32:f8:8e:20` -> `f88e20`。
 pub fn local_boat_id() -> String {
+    if let Ok(id) = std::env::var("BOAT_ID") {
+        let id = id.trim();
+        if !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return id.to_string();
+        }
+        if !id.is_empty() {
+            log::warn!("BOAT_ID 仅支持字母、数字、下划线和连字符，回退到 MAC 设备 ID");
+        }
+    }
     fs::read_to_string("/sys/class/net/eth0/address")
         .ok()
         .and_then(|mac| {

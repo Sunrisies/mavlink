@@ -30,7 +30,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["sync", "fs", "rt-multi-thread", "macros", "signal", "time"] }
 chrono = "0.4"
 anyhow = "1"
-mavlink = { version = "0.21.0", features = ["dialect-ardupilotmega"] }
+mavlink = { version = "0.21.0", features = ["dialect-ardupilotmega", "mav2-message-extensions"] }
 log = "0.4.29"
 log4rs = "1.4.0"
 nu-ansi-term = "0.50.3"
