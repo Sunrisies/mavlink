@@ -1,9 +1,11 @@
 import mqtt, { type MqttClient } from "mqtt"
+import { decodeNavigationTelemetry } from '../utils/navigationTelemetry'
 import { ref, reactive, onUnmounted } from "vue"
 import type { Telemetry, MissionUpload, WaypointStats } from "../types"
 
 // ========== MQTT 配置 ==========
-const BROKER = "ws://mqtt.sunrise1024.top:8083/mqtt"
+const BROKER = import.meta.env.VITE_MQTT_URL || "ws://mqtt.sunrise1024.top:8083/mqtt"
+const CONFIGURED_BOAT_ID = (import.meta.env.VITE_BOAT_ID || "dev001").trim()
 
 // 新版 DJI 风格 Topic：thing/product/{boat_id}/{category}
 // boat_id 由飞控侧用 eth0 MAC 生成（如 f88e20）。这里用通配符订阅自动发现，
@@ -77,13 +79,14 @@ export type DeviceState = "unknown" | "online" | "offline" | "timeout"
 export function useMqtt(
   onWaypointMsg: WaypointMessageHandler,
   onUploadMsg: UploadMessageHandler,
-  onEvent?: EventHandler
+  onEvent?: EventHandler,
+  onFeedback?: EventHandler
 ) {
   const connectionStatus = ref<"connecting" | "online" | "offline" | "error">("connecting")
   const lastUpdateTime = ref("--:--:--")
 
   // 自动发现的设备 ID（BoatID）
-  const boatId = ref<string | null>(null)
+  const boatId = ref<string | null>(CONFIGURED_BOAT_ID)
 
   // 设备在线状态（来自 status Topic）
   const deviceStatus = reactive<{
@@ -155,7 +158,7 @@ export function useMqtt(
   function processDeviceStatus(obj: any) {
     // 兼容后端两种写法：state 或 status/type 字段
     const state = (obj.state ?? obj.status ?? obj.type ?? "").toLowerCase()
-    if (obj.boat_id) boatId.value = obj.boat_id
+    if (obj.boat_id && !boatId.value) boatId.value = obj.boat_id
     if (obj.boot_id) deviceStatus.bootId = obj.boot_id
     if (typeof obj.mavlink_connected === "boolean") {
       deviceStatus.mavlinkConnected = obj.mavlink_connected
@@ -198,14 +201,11 @@ export function useMqtt(
           if (data.roll !== undefined) telemetry.roll_deg = radToDeg(extractNumber(data.roll))
           if (data.pitch !== undefined) telemetry.pitch_deg = radToDeg(extractNumber(data.pitch))
           if (data.yaw !== undefined) telemetry.yaw_deg = radToDeg(extractNumber(data.yaw))
-          if (data.altitude !== undefined) telemetry.relative_alt = extractNumber(data.altitude)! * 1000
           break
         case "VFR_HUD":
           if (data.airspeed !== undefined) telemetry.airspeed = extractNumber(data.airspeed)
           if (data.groundspeed !== undefined) telemetry.groundspeed = extractNumber(data.groundspeed)
-          if (data.heading !== undefined) telemetry.heading = extractNumber(data.heading)
           if (data.climb !== undefined) telemetry.climb = extractNumber(data.climb)
-          if (data.alt !== undefined) telemetry.relative_alt = extractNumber(data.alt)! * 1000
           break
         case "GLOBAL_POSITION_INT":
           if (data.lat !== undefined) {
@@ -216,14 +216,10 @@ export function useMqtt(
             let lonVal = extractNumber(data.lon)
             if (lonVal !== null) telemetry.lon = lonVal
           }
-          if (data.alt !== undefined) telemetry.alt_msl = extractNumber(data.alt)
-          if (data.relative_alt !== undefined) telemetry.relative_alt = extractNumber(data.relative_alt)
-          if (data.hdg !== undefined) {
-            const heading = extractNumber(data.hdg)
-            telemetry.heading = heading === null ? null : heading / 100
-          }
+          Object.assign(telemetry, decodeNavigationTelemetry(data))
           break
         case "SYS_STATUS":
+          if ('fence_enabled' in data) onUploadMsg({resource:'fence',type:'fence_enabled',enabled:data.fence_enabled,healthy:data.fence_healthy})
           if (data.voltage_battery !== undefined) telemetry.voltage = extractNumber(data.voltage_battery)
           if (data.current_battery !== undefined) telemetry.current = extractNumber(data.current_battery)
           if (data.battery_remaining !== undefined) telemetry.battery_remaining = extractNumber(data.battery_remaining)
@@ -306,20 +302,21 @@ export function useMqtt(
 
   // ========== 发送指令 ==========
   function sendCommand(commandObj: any): boolean {
+    const resource=commandObj.resource || (['arm','set_mode','goto'].includes(commandObj.type)?'control':'mission')
     if (!client || !client.connected) {
       console.warn("MQTT 未连接，无法发送指令")
-      alert("MQTT 未连接，请检查网络")
+      onFeedback?.({type:'operation_error',operation:commandObj.type,resource,error:'MQTT 未连接，请检查网络'})
       return false
     }
     if (!boatId.value) {
       console.warn("尚未发现设备（boat_id），无法发送指令")
-      alert("尚未发现设备，请稍候（设备上线后自动识别）")
+      onFeedback?.({type:'operation_error',operation:commandObj.type,resource,error:'尚未发现设备'})
       return false
     }
     const topic = `${T}/${boatId.value}/commands`
     const payload = JSON.stringify(commandObj)
     client.publish(topic, payload, { qos: 1 }, (err) => {
-      if (err) console.error("发送指令失败", err)
+      if (err) {console.error("发送指令失败", err);onFeedback?.({type:'operation_error',operation:commandObj.type,resource,error:err.message})}
       else console.log("指令已发送 →", topic, commandObj)
     })
     return true
@@ -347,7 +344,11 @@ export function useMqtt(
     })
     // 按 Topic 路由，比原来靠猜 JSON 内容可靠
     client.on("message", (topic, message) => {
+      const sourceId = boatIdFromTopic(topic)
+      if (!sourceId || sourceId !== CONFIGURED_BOAT_ID) return
+      boatId.value = CONFIGURED_BOAT_ID
       const payload = message.toString()
+      try { onFeedback?.(JSON.parse(payload)) } catch { /* Non-JSON messages do not carry operation feedback. */ }
 
       // 设备上下线状态
       if (topic.endsWith("/status")) {
@@ -362,7 +363,9 @@ export function useMqtt(
       if (topic.endsWith("/events")) {
         try {
           const obj = JSON.parse(payload)
-          if (obj.boat_id) boatId.value = obj.boat_id
+          if (obj.type==='mavlink_connected' || obj.type==='mavlink_disconnected') {
+            processDeviceStatus({...obj,state:'online',mavlink_connected:obj.type==='mavlink_connected'})
+          }
           if (onEvent) onEvent(obj)
         } catch {
           /* 忽略 */

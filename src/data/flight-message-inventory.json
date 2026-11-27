@@ -1,0 +1,882 @@
+{
+  "commit": "1511f27194f1dcc3728270883047bdf022b3fd53",
+  "scope": [
+    "Rover/AP_Arming_Rover.cpp",
+    "Rover/failsafe.cpp",
+    "Rover/fence.cpp",
+    "Rover/GCS_MAVLink_Rover.cpp",
+    "Rover/mode.cpp",
+    "Rover/mode_auto.cpp",
+    "libraries/AP_Arming/AP_Arming.cpp",
+    "libraries/AP_GPS/AP_GPS.cpp",
+    "libraries/AP_Compass/AP_Compass.cpp",
+    "libraries/AP_BattMonitor/AP_BattMonitor.cpp",
+    "libraries/AC_Fence/AC_Fence.cpp",
+    "libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+    "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+    "libraries/AP_NavEKF3/AP_NavEKF3_core.cpp",
+    "libraries/AP_NavEKF3/AP_NavEKF3_Measurements.cpp"
+  ],
+  "messages": [
+    {
+      "template": "%s radio min too high",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 23
+    },
+    {
+      "template": "%s radio max too low",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 27
+    },
+    {
+      "template": "AHRS: %s",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 54
+    },
+    {
+      "template": "EKF failsafe",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 60
+    },
+    {
+      "template": "Need Position Estimate",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 67
+    },
+    {
+      "template": "System not initialised",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 82
+    },
+    {
+      "template": "Sailing enabled with no WindVane",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 92
+    },
+    {
+      "template": "Mode not rudder-armable",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 113
+    },
+    {
+      "template": "%s",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 203
+    },
+    {
+      "template": "WP_SPEED too low",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 218
+    },
+    {
+      "template": "Mode not armable",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 230
+    },
+    {
+      "template": "Torqeedo: %s",
+      "path": "Rover/AP_Arming_Rover.cpp",
+      "line": 246
+    },
+    {
+      "template": "%s Failsafe Cleared",
+      "path": "Rover/failsafe.cpp",
+      "line": 61
+    },
+    {
+      "template": "%s Failsafe",
+      "path": "Rover/failsafe.cpp",
+      "line": 76
+    },
+    {
+      "template": "Failsafe - Continuing Auto Mode",
+      "path": "Rover/failsafe.cpp",
+      "line": 85
+    },
+    {
+      "template": "Ignoring %s; set ACC_IGNORE in mask",
+      "path": "Rover/GCS_MAVLink_Rover.cpp",
+      "line": 666
+    },
+    {
+      "template": "No Mission. Can't set AUTO.",
+      "path": "Rover/mode_auto.cpp",
+      "line": 9
+    },
+    {
+      "template": "Auto mission changed, restarted command",
+      "path": "Rover/mode_auto.cpp",
+      "line": 71
+    },
+    {
+      "template": "Auto mission changed but failed to restart command",
+      "path": "Rover/mode_auto.cpp",
+      "line": 74
+    },
+    {
+      "template": "AUTO triggered off",
+      "path": "Rover/mode_auto.cpp",
+      "line": 414
+    },
+    {
+      "template": "Triggered AUTO with pin",
+      "path": "Rover/mode_auto.cpp",
+      "line": 434
+    },
+    {
+      "template": "Triggered AUTO xaccel=%.1f",
+      "path": "Rover/mode_auto.cpp",
+      "line": 443
+    },
+    {
+      "template": "Mission Complete",
+      "path": "Rover/mode_auto.cpp",
+      "line": 611
+    },
+    {
+      "template": "Skipping invalid cmd #%i",
+      "path": "Rover/mode_auto.cpp",
+      "line": 712
+    },
+    {
+      "template": "Delaying %u sec",
+      "path": "Rover/mode_auto.cpp",
+      "line": 788
+    },
+    {
+      "template": "Reached waypoint #%u. Loiter for %u seconds",
+      "path": "Rover/mode_auto.cpp",
+      "line": 838
+    },
+    {
+      "template": "Reached waypoint #%u",
+      "path": "Rover/mode_auto.cpp",
+      "line": 845
+    },
+    {
+      "template": "Finished active loiter",
+      "path": "Rover/mode_auto.cpp",
+      "line": 884
+    },
+    {
+      "template": "speed: %.1f m/s",
+      "path": "Rover/mode_auto.cpp",
+      "line": 994
+    },
+    {
+      "template": "Baro: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 403
+    },
+    {
+      "template": "Airspeed: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 422
+    },
+    {
+      "template": "Logging failed",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 440
+    },
+    {
+      "template": "No SD card",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 444
+    },
+    {
+      "template": "Downloading logs",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 448
+    },
+    {
+      "template": "Gyros not healthy",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 511
+    },
+    {
+      "template": "Gyros not calibrated",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 515
+    },
+    {
+      "template": "Accels not healthy",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 519
+    },
+    {
+      "template": "3D Accel calibration needed",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 523
+    },
+    {
+      "template": "Accels calibrated requires reboot",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 529
+    },
+    {
+      "template": "Accels inconsistent",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 552
+    },
+    {
+      "template": "Gyros inconsistent",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 558
+    },
+    {
+      "template": "temperature cal running",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 565
+    },
+    {
+      "template": "Batch sampling requires reboot",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 572
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 580
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 593
+    },
+    {
+      "template": "Compass calibration running",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 610
+    },
+    {
+      "template": "Compass calibrated requires reboot",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 616
+    },
+    {
+      "template": "Compass %d not healthy",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 631
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 643
+    },
+    {
+      "template": "Compass offsets too high",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 651
+    },
+    {
+      "template": "Check mag field: %4.0f, max %d, min %d",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 658
+    },
+    {
+      "template": "Compasses inconsistent",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 664
+    },
+    {
+      "template": "Check mag field (xy diff:%.0f>%d)",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 677
+    },
+    {
+      "template": "Check mag field (z diff:%.0f>%d)",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 682
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 703
+    },
+    {
+      "template": "GPS %i: primary but TYPE 0",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 716
+    },
+    {
+      "template": "GPS %i: Bad fix",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 724
+    },
+    {
+      "template": "GPS %i: not healthy",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 730
+    },
+    {
+      "template": "AHRS: waiting for home",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 736
+    },
+    {
+      "template": "GPS positions differ by %4.1fm",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 743
+    },
+    {
+      "template": "GPS and AHRS differ by %4.1fm",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 755
+    },
+    {
+      "template": "GPS %d still configuring this GPS",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 765
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 787
+    },
+    {
+      "template": "Hardware safety switch",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 801
+    },
+    {
+      "template": "Duplicate Aux Switch Options",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 827
+    },
+    {
+      "template": "Mode channel and RC%d_OPTION conflict",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 831
+    },
+    {
+      "template": "%s (RC%d) is not neutral",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 848
+    },
+    {
+      "template": "%s (RC%d) is not neutral",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 859
+    },
+    {
+      "template": "VTOL Fwd Throttle is not zero",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 867
+    },
+    {
+      "template": "RC%d_MIN is greater than RC%d_TRIM",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 890
+    },
+    {
+      "template": "RC%d_MAX is less than RC%d_TRIM",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 894
+    },
+    {
+      "template": "RC calibrating",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 905
+    },
+    {
+      "template": "Radio failsafe on",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 916
+    },
+    {
+      "template": "No mission library present",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 935
+    },
+    {
+      "template": "Missing mission item: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 954
+    },
+    {
+      "template": "No rally library present",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 963
+    },
+    {
+      "template": "Can't check rally without position",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 968
+    },
+    {
+      "template": "No sufficiently close rally point located",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 973
+    },
+    {
+      "template": "No rally library present",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 977
+    },
+    {
+      "template": "Failed to open %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 987
+    },
+    {
+      "template": "Mode requires mission",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 997
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1017
+    },
+    {
+      "template": "SERVO%d_MIN is greater than SERVO%d_TRIM",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1038
+    },
+    {
+      "template": "SERVO%d_MAX is less than SERVO%d_TRIM",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1042
+    },
+    {
+      "template": "SERVO%u_FUNCTION=%u on disabled channel",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1060
+    },
+    {
+      "template": "IOMCU is unhealthy",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1068
+    },
+    {
+      "template": "Board (%1.1fv) out of range %1.1f-%1.1fv",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1087
+    },
+    {
+      "template": "Servo voltage to low (%1.2fv < %1.2fv)",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1097
+    },
+    {
+      "template": "heater temp low (%0.1f < %i)",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1118
+    },
+    {
+      "template": "Param storage failed",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1136
+    },
+    {
+      "template": "parameter storage full",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1141
+    },
+    {
+      "template": "Main loop slow (%uHz < %uHz)",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1150
+    },
+    {
+      "template": "Terrain out of memory",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1157
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1164
+    },
+    {
+      "template": "ADSB out of memory",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1171
+    },
+    {
+      "template": "Internal errors 0x%x l:%u %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1178
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1183
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1196
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1203
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1210
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1217
+    },
+    {
+      "template": "terrain disabled",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1258
+    },
+    {
+      "template": "terrain disabled",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1263
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1269
+    },
+    {
+      "template": "terrain required but disabled",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1276
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1293
+    },
+    {
+      "template": "PiccoloCAN: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1315
+    },
+    {
+      "template": "PiccoloCAN not enabled",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1320
+    },
+    {
+      "template": "DroneCAN: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1330
+    },
+    {
+      "template": "Same rfnd on different CAN ports",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1343
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1378
+    },
+    {
+      "template": "Failed to open fence storage",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1382
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1403
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1423
+    },
+    {
+      "template": "Mount: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1441
+    },
+    {
+      "template": "FETtec: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1460
+    },
+    {
+      "template": "memory low for auxiliary authorisation",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1561
+    },
+    {
+      "template": "Too many auxiliary authorisers",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1563
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1582
+    },
+    {
+      "template": "Auxiliary authorisation refused",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1594
+    },
+    {
+      "template": "Waiting for auxiliary authorisation",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1598
+    },
+    {
+      "template": "Generator: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1616
+    },
+    {
+      "template": "OpenDroneID: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1631
+    },
+    {
+      "template": "Multiple SERIAL ports configured for RC input",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1642
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1647
+    },
+    {
+      "template": "Motors Emergency Stopped",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1671
+    },
+    {
+      "template": "Motors Emergency Stopped",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1783
+    },
+    {
+      "template": "Logging not started",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1808
+    },
+    {
+      "template": "GPS_AUTO_SWITCH==2 but no blending",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1822
+    },
+    {
+      "template": "CrashDump data detected",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1843
+    },
+    {
+      "template": "CrashDump data detected",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1848
+    },
+    {
+      "template": "Warning: Arming Checks Disabled",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1905
+    },
+    {
+      "template": "Disarm: rudder disarm disabled",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 1954
+    },
+    {
+      "template": "%s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 2008
+    },
+    {
+      "template": "%s radio min too high",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 2043
+    },
+    {
+      "template": "%s radio max too low",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 2047
+    },
+    {
+      "template": "VisOdom: %s",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 2067
+    },
+    {
+      "template": "Disarm Switch on",
+      "path": "libraries/AP_Arming/AP_Arming.cpp",
+      "line": 2083
+    },
+    {
+      "template": "GPS %d: detected %s",
+      "path": "libraries/AP_GPS/AP_GPS.cpp",
+      "line": 937
+    },
+    {
+      "template": "GPS %d: was not found",
+      "path": "libraries/AP_GPS/AP_GPS.cpp",
+      "line": 1500
+    },
+    {
+      "template": "GPS: RTCM parsing for chan %u",
+      "path": "libraries/AP_GPS/AP_GPS.cpp",
+      "line": 1653
+    },
+    {
+      "template": "Mag: Compass #%d with DEVID %lu replaced",
+      "path": "libraries/AP_Compass/AP_Compass.cpp",
+      "line": 1658
+    },
+    {
+      "template": "Mag: Compass #%d with DEVID %lu removed",
+      "path": "libraries/AP_Compass/AP_Compass.cpp",
+      "line": 1762
+    },
+    {
+      "template": "Battery %d is %s %.2fV used %.0f mAh",
+      "path": "libraries/AP_BattMonitor/AP_BattMonitor.cpp",
+      "line": 934
+    },
+    {
+      "template": "Vehicle %d battery %d is powering off",
+      "path": "libraries/AP_BattMonitor/AP_BattMonitor.cpp",
+      "line": 1119
+    },
+    {
+      "template": "%s %s",
+      "path": "libraries/AC_Fence/AC_Fence.cpp",
+      "line": 245
+    },
+    {
+      "template": "FENCE_AUTOENABLE is %u, will be removed in 4.7, use 3",
+      "path": "libraries/AC_Fence/AC_Fence.cpp",
+      "line": 498
+    },
+    {
+      "template": "Min Alt fence enabled (auto enable)",
+      "path": "libraries/AC_Fence/AC_Fence.cpp",
+      "line": 771
+    },
+    {
+      "template": "%s in %.1fm",
+      "path": "libraries/AC_Fence/AC_Fence.cpp",
+      "line": 1077
+    },
+    {
+      "template": "Manual recovery started",
+      "path": "libraries/AC_Fence/AC_Fence.cpp",
+      "line": 1169
+    },
+    {
+      "template": "Need mavlink2 for item transfer",
+      "path": "libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "line": 50
+    },
+    {
+      "template": "Only %u items are supported",
+      "path": "libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "line": 94
+    },
+    {
+      "template": "got MISSION_REQUEST; use MISSION_REQUEST_INT!",
+      "path": "libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "line": 211
+    },
+    {
+      "template": "got MISSION_ITEM; GCS should send MISSION_ITEM_INT",
+      "path": "libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "line": 225
+    },
+    {
+      "template": "Flight plan update rejected",
+      "path": "libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "line": 250
+    },
+    {
+      "template": "EKF3 IMU%u stopped aiding",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 414
+    },
+    {
+      "template": "EKF3 IMU%u started relative aiding",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 439
+    },
+    {
+      "template": "EKF3 IMU%u is using GPS",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 461
+    },
+    {
+      "template": "EKF3 IMU%u is using range beacons",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 466
+    },
+    {
+      "template": "EKF3 IMU%u initial pos NE = %3.1f,%3.1f (m)",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 467
+    },
+    {
+      "template": "EKF3 IMU%u initial beacon pos D offset = %3.1f (m)",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 468
+    },
+    {
+      "template": "EKF3 IMU%u is using external nav data",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 474
+    },
+    {
+      "template": "EKF3 IMU%u initial pos NED = %3.1f,%3.1f,%3.1f (m)",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 475
+    },
+    {
+      "template": "EKF3 IMU%u initial vel NED = %3.1f,%3.1f,%3.1f (m/s)",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 478
+    },
+    {
+      "template": "EKF3 IMU%u tilt alignment complete",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 519
+    },
+    {
+      "template": "EKF3 IMU%u origin set",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Control.cpp",
+      "line": 731
+    },
+    {
+      "template": "EKF3 waiting for GPS config data",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_core.cpp",
+      "line": 65
+    },
+    {
+      "template": "EKF3 IMU%u GSF: not enough memory",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_core.cpp",
+      "line": 172
+    },
+    {
+      "template": "EKF3 IMU%uGSF: allocation failed",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_core.cpp",
+      "line": 179
+    },
+    {
+      "template": "EKF3 IMU%u initialised",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_core.cpp",
+      "line": 566
+    },
+    {
+      "template": "EKF3 IMU%u forced reset",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_core.cpp",
+      "line": 719
+    },
+    {
+      "template": "EKF3 IMU%u switching to compass %u",
+      "path": "libraries/AP_NavEKF3/AP_NavEKF3_Measurements.cpp",
+      "line": 279
+    }
+  ]
+}

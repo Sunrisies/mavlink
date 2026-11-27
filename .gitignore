@@ -1,4 +1,8 @@
 # Logs
+# Local connection settings; keep the shareable example.
+.env
+.env.*
+!.env.example
 logs
 *.log
 npm-debug.log*

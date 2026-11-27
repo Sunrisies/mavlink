@@ -3,8 +3,11 @@ import { onMounted, watch } from "vue"
 import * as L from "leaflet"
 import type { LatLngExpression } from "leaflet"
 import type { Waypoint, WaypointAction } from "../types"
+import type { FencePolygon } from "./FencePanel.vue"
 
 const props = defineProps<{
+  home: {lat:number;lon:number;alt:number} | null
+  fences: FencePolygon[]
   waypoints: Map<number, Waypoint>
   isTaskRoute: boolean
 }>()
@@ -16,6 +19,28 @@ const emit = defineEmits<{
 let map: L.Map | null = null
 let waypointsLayer: L.LayerGroup | null = null
 let polylineLayer: L.Polyline | null = null
+let fenceLayer: L.LayerGroup | null = null
+let homeMarker: L.CircleMarker | null = null
+function renderHome() {
+  homeMarker?.remove(); homeMarker=null
+  if (!map || !props.home) return
+  homeMarker=L.circleMarker([props.home.lat,props.home.lon],{radius:9,color:'#facc15',fillColor:'#facc15',fillOpacity:0.8,weight:3}).addTo(map)
+  homeMarker.bindTooltip(`Home · 海拔 ${props.home.alt.toFixed(1)} m`,{permanent:true,direction:'top'})
+}
+watch(()=>props.home,renderHome,{deep:true})
+function renderFences() {
+  if (!map) return
+  fenceLayer ??= L.layerGroup().addTo(map)
+  fenceLayer.clearLayers()
+  for (const p of props.fences) {
+    const coordinates = p.vertices.map(v => [v.lat, v.lon] as [number, number])
+    const color = p.rule === "inclusion" ? "#22c55e" : "#ef4444"
+    if (coordinates.length >= 3) L.polygon(coordinates, { color, fillOpacity:0.15 }).addTo(fenceLayer)
+    else if (coordinates.length > 1) L.polyline(coordinates, {color}).addTo(fenceLayer)
+    for (const point of coordinates) L.circleMarker(point, {color,radius:4}).addTo(fenceLayer)
+  }
+}
+watch(() => props.fences, renderFences, {deep:true})
 
 const actionColorMap: Record<WaypointAction, string> = {
   none: "#ff7800",

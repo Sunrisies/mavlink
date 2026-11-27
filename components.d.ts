@@ -11,6 +11,8 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AlertPanel: typeof import('./src/components/AlertPanel.vue')['default']
+    FencePanel: typeof import('./src/components/FencePanel.vue')['default']
     FlightControls: typeof import('./src/components/FlightControls.vue')['default']
     MapPanel: typeof import('./src/components/MapPanel.vue')['default']
     NButton: typeof import('naive-ui')['NButton']

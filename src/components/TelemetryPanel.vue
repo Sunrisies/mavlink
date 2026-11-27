@@ -38,15 +38,15 @@ const fixTypeText = computed(() => {
     </div>
     <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
       <span class="text-[10px] text-white/40 uppercase tracking-wider">航向</span>
-      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.heading?.toFixed(0) ?? "--" }}°</span>
+      <span title="GLOBAL_POSITION_INT 航向，单位：度" class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.heading !== null ? `${Math.round(telemetry.heading) % 360}°` : '--' }}</span>
     </div>
     <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
       <span class="text-[10px] text-white/40 uppercase tracking-wider">地速</span>
       <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.groundspeed?.toFixed(1) ?? "--" }}</span>
     </div>
     <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
-      <span class="text-[10px] text-white/40 uppercase tracking-wider">高度</span>
-      <span class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.relative_alt ? (telemetry.relative_alt / 1000).toFixed(1) : "--" }}</span>
+      <span class="text-[10px] text-white/40 uppercase tracking-wider">相对高度 · m</span>
+      <span title="GLOBAL_POSITION_INT 相对 Home 高度，单位：米" class="text-[13px] font-semibold text-white/90 font-mono">{{ telemetry.relative_alt !== null && Number.isFinite(telemetry.relative_alt) ? (Math.abs(telemetry.relative_alt) < 0.05 ? '0.0' : telemetry.relative_alt.toFixed(1)) : '--' }}</span>
     </div>
     <div class="flex flex-col justify-center px-2 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
       <span class="text-[10px] text-white/40 uppercase tracking-wider">电池</span>
