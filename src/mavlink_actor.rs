@@ -1,15 +1,15 @@
 use anyhow::Result;
-use mavlink::ardupilotmega::MavCmd::{
+use mavlink::dialects::ardupilotmega::MavCmd::{
     MAV_CMD_COMPONENT_ARM_DISARM, MAV_CMD_DO_SET_MODE, MAV_CMD_SET_MESSAGE_INTERVAL,
 };
-use mavlink::ardupilotmega::{
+use mavlink::dialects::ardupilotmega::{
     COMMAND_LONG_DATA, MISSION_ITEM_INT_DATA, MISSION_REQUEST_INT_DATA, MISSION_REQUEST_LIST_DATA,
     RoverMode,
 };
-use mavlink::ardupilotmega::{MISSION_CLEAR_ALL_DATA, MISSION_COUNT_DATA};
+use mavlink::dialects::ardupilotmega::{MISSION_CLEAR_ALL_DATA, MISSION_COUNT_DATA};
 use std::sync::Arc;
 
-use mavlink::{MavConnection, MavHeader, ardupilotmega::MavMessage};
+use mavlink::{MavConnection, MavHeader, dialects::ardupilotmega::MavMessage};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
@@ -335,8 +335,8 @@ impl MavlinkActor {
                         target_system: DEFAULT_TARGET_SYSTEM_ID,
                         target_component: DEFAULT_TARGET_COMPONENT_ID,
                         seq: 0,
-                        frame: mavlink::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
-                        command: mavlink::ardupilotmega::MavCmd::MAV_CMD_DO_SET_HOME,
+                        frame: mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+                        command: mavlink::dialects::ardupilotmega::MavCmd::MAV_CMD_DO_SET_HOME,
                         current: 1,
                         autocontinue: 1,
                         param1: 1.0,
@@ -364,8 +364,8 @@ impl MavlinkActor {
                         target_system: DEFAULT_TARGET_SYSTEM_ID,
                         target_component: DEFAULT_TARGET_COMPONENT_ID,
                         seq,
-                        frame: mavlink::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
-                        command: mavlink::ardupilotmega::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                        frame: mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+                        command: mavlink::dialects::ardupilotmega::MavCmd::MAV_CMD_NAV_WAYPOINT,
                         current: 0,
                         autocontinue: 1,
                         param1: 0.0,
@@ -449,8 +449,8 @@ impl MavlinkActor {
             target_system: DEFAULT_TARGET_SYSTEM_ID,
             target_component: DEFAULT_TARGET_COMPONENT_ID,
             seq: 0,
-            frame: mavlink::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
-            command: mavlink::ardupilotmega::MavCmd::MAV_CMD_NAV_WAYPOINT,
+            frame: mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+            command: mavlink::dialects::ardupilotmega::MavCmd::MAV_CMD_NAV_WAYPOINT,
             current: 2, // 2 = guided mode change only（MAVLink 约定）
             autocontinue: 0,
             param1: 0.0,
@@ -576,20 +576,20 @@ impl MavlinkActor {
     }
 }
 
-pub fn heartbeat_message() -> mavlink::ardupilotmega::MavMessage {
-    mavlink::ardupilotmega::MavMessage::HEARTBEAT(mavlink::ardupilotmega::HEARTBEAT_DATA {
+pub fn heartbeat_message() -> mavlink::dialects::ardupilotmega::MavMessage {
+    mavlink::dialects::ardupilotmega::MavMessage::HEARTBEAT(mavlink::dialects::ardupilotmega::HEARTBEAT_DATA {
         custom_mode: 0,
-        mavtype: mavlink::ardupilotmega::MavType::MAV_TYPE_QUADROTOR,
-        autopilot: mavlink::ardupilotmega::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
-        base_mode: mavlink::ardupilotmega::MavModeFlag::empty(),
-        system_status: mavlink::ardupilotmega::MavState::MAV_STATE_STANDBY,
+        mavtype: mavlink::dialects::ardupilotmega::MavType::MAV_TYPE_QUADROTOR,
+        autopilot: mavlink::dialects::ardupilotmega::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+        base_mode: mavlink::dialects::ardupilotmega::MavModeFlag::empty(),
+        system_status: mavlink::dialects::ardupilotmega::MavState::MAV_STATE_STANDBY,
         mavlink_version: 0x3,
     })
 }
 
-pub fn request_parameters() -> mavlink::ardupilotmega::MavMessage {
-    mavlink::ardupilotmega::MavMessage::PARAM_REQUEST_LIST(
-        mavlink::ardupilotmega::PARAM_REQUEST_LIST_DATA {
+pub fn request_parameters() -> mavlink::dialects::ardupilotmega::MavMessage {
+    mavlink::dialects::ardupilotmega::MavMessage::PARAM_REQUEST_LIST(
+        mavlink::dialects::ardupilotmega::PARAM_REQUEST_LIST_DATA {
             target_system: DEFAULT_TARGET_SYSTEM_ID,
             target_component: DEFAULT_TARGET_COMPONENT_ID,
         },
@@ -599,7 +599,7 @@ pub fn request_parameters() -> mavlink::ardupilotmega::MavMessage {
 /// 用 MAV_CMD_SET_MESSAGE_INTERVAL 命令逐条订阅关键遥测。
 /// ArduPilot 4.x 已不支持旧的 REQUEST_DATA_STREAM（message_id=0），所以得逐条发命令。
 /// param1 = message_id，param2 = 期望间隔（毫秒）。返回一批 COMMAND_LONG 消息，由调用者逐条发送。
-pub fn request_streams() -> Vec<mavlink::ardupilotmega::MavMessage> {
+pub fn request_streams() -> Vec<mavlink::dialects::ardupilotmega::MavMessage> {
     // (message_id, 间隔微秒)
     // message_id 按 MAVLink 规范固定值。
     // 【重要】param2 单位是**微秒（µs）**，不是毫秒！
@@ -619,7 +619,7 @@ pub fn request_streams() -> Vec<mavlink::ardupilotmega::MavMessage> {
     ];
 
     streams.iter().map(|&(msg_id, interval)| {
-        mavlink::ardupilotmega::MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+        mavlink::dialects::ardupilotmega::MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
             target_system: DEFAULT_TARGET_SYSTEM_ID,
             target_component: DEFAULT_TARGET_COMPONENT_ID,
             command: MAV_CMD_SET_MESSAGE_INTERVAL,

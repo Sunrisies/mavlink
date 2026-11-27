@@ -17,11 +17,11 @@ use device_id::local_boat_id;
 use logger::init_logger;
 use mavlink::{
     MavConnection, MavHeader,
-    ardupilotmega::MavMessage,
+    dialects::ardupilotmega::MavMessage,
     error::MessageReadError,
 };
 #[cfg(feature = "trace-upload")]
-use mavlink::ardupilotmega::MavModeFlag;
+use mavlink::dialects::ardupilotmega::MavModeFlag;
 use rumqttc::v5::{
     Event,
     mqttbytes::{QoS, v5::Packet},
@@ -134,7 +134,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(conn) => {
                     diag_for_supervisor.note_fc_connected();
                     log::info!("✅ 已连接到飞控: {conn_str_for_supervisor}");
-                    let vehicle = Arc::new(conn);
+                    let vehicle: Arc<Box<dyn MavConnection<MavMessage> + Send + Sync>> = Arc::new(Box::new(conn));
                     // 接收线程：串口读 → 分流 publish_task / Actor
                     // （公网转发/地面站接入由 mavlink-router 负责，Rust 不再转发）
                     let vehicle_r = vehicle.clone();

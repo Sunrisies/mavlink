@@ -8,7 +8,7 @@ use crate::state::DeviceState;
 use anyhow::Result;
 use mavlink::{
     MavHeader, Message,
-    ardupilotmega::{MavAutopilot, MavMessage, MavModeFlag, MavState, MavType},
+    dialects::ardupilotmega::{MavAutopilot, MavMessage, MavModeFlag, MavState, MavType},
 };
 use rumqttc::v5::{
     AsyncClient, Event, EventLoop, MqttOptions,
