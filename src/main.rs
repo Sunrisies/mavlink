@@ -1,4 +1,7 @@
 mod fence;
+mod mission_plan;
+#[cfg(test)]
+mod reliability_tests;
 #[cfg(feature = "gpio")]
 mod gpio;
 #[cfg(feature = "trace-upload")]
@@ -12,6 +15,7 @@ mod sensors;
 mod state;
 mod version_info;
 use anyhow::Result;
+use mavlink::Message as _;
 use config::AppConfig;
 use diag::DiagState;
 use device_id::local_boat_id;
@@ -41,7 +45,7 @@ use tokio::task;
 
 use crate::mavlink_actor::{
     MavlinkActor, MavlinkActorMessage, Waypoint, WaypointWrite, heartbeat_message,
-    request_parameters, request_streams,
+    request_streams,
 };
 mod mavlink_actor;
 
@@ -49,6 +53,8 @@ mod mavlink_actor;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 enum Payload {
+    #[serde(rename="cancel_operation")]
+    CancelOperation,
     #[serde(rename = "get_list")]
     GetList,
     #[serde(rename = "arm")]
@@ -124,12 +130,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conn_str_for_supervisor = conn_str_clone.clone();
     let runtime_handle = tokio::runtime::Handle::current();
     // 任务事件通道（Actor → MQTT 发布侧）
-    let (mission_event_tx, mission_event_rx) = mpsc::channel::<crate::mavlink_actor::MissionEvent>(64);
+    let (mission_event_tx, mission_event_rx) = mpsc::channel::<crate::mavlink_actor::MissionEnvelope>(64);
     // MAVLink 子系统后台重试：连上后才 spawn 接收线程 + Actor；
     // 连不上则退避重试，主程序（MQTT 循环）照常运行，可响应 get_status。
     thread::spawn(move || {
         const BACKOFF: &[u64] = &[1, 2, 5, 10, 30];
         let mut i = 0usize;
+        let mut actor_rx=Some(mavlink_actor_rx);
+        let mut pending_events=std::collections::VecDeque::new();
+        let completed_cache=Arc::new(std::sync::Mutex::new(std::collections::VecDeque::new()));
         loop {
             match mavlink::connect::<MavMessage>(&conn_str_for_supervisor) {
                 Ok(mut conn) => {
@@ -137,23 +146,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     diag_for_supervisor.note_fc_connected();
                     log::info!("✅ 已连接到飞控: {conn_str_for_supervisor}");
                     let vehicle: Arc<Box<dyn MavConnection<MavMessage> + Send + Sync>> = Arc::new(Box::new(conn));
-                    // 接收线程：串口读 → 分流 publish_task / Actor
-                    // （公网转发/地面站接入由 mavlink-router 负责，Rust 不再转发）
-                    let vehicle_r = vehicle.clone();
-                    let state_r = state_for_supervisor.clone();
-                    thread::spawn(move || {
-                        if let Err(e) = mavlink_receiver_thread(&vehicle_r, mavlink_tx, actor_tx_clone, state_r) {
-                            log::error!("MAVLink 工作线程崩溃: {e}");
-                        }
-                    });
-                    // Actor：任务协议状态机 + 导航跟踪（异步，需在 tokio runtime 中跑）
-                    let mavlink_actor = MavlinkActor::new(vehicle, mission_event_tx);
-                    runtime_handle.spawn(async move {
-                        if let Err(e) = mavlink_actor.run(mavlink_actor_rx).await {
-                            log::error!("MAVLink Actor 崩溃: {e}");
-                        }
-                    });
-                    break; // 已连上，接收线程+Actor 独立运行，后台重试使命完成
+                    let actor=MavlinkActor::new(vehicle.clone(),mission_event_tx.clone()).with_completion_cache(completed_cache.clone());
+                    actor.restore_outbox(std::mem::take(&mut pending_events));
+                    let worker=runtime_handle.spawn(actor.run(actor_rx.take().expect("actor receiver")));
+                    let result=mavlink_receiver_thread(&vehicle,mavlink_tx.clone(),actor_tx_clone.clone(),state_for_supervisor.clone());
+                    state_for_supervisor.last_mavlink_ms.store(0,std::sync::atomic::Ordering::Relaxed);
+                    diag_for_supervisor.note_fc_error("飞控连接已断开，正在重连".to_string());
+                    log::warn!("飞控接收结束，释放连接后重试: {result:?}");
+                    if actor_tx_clone.blocking_send(MavlinkActorMessage::ConnectionLost).is_err(){break;}
+                    match runtime_handle.block_on(worker) {
+                        Ok(Ok((mut rx,events)))=>{
+                            pending_events=events;
+                            while let Ok(message)=rx.try_recv(){
+                                if let MavlinkActorMessage::Request{id,resource,operation,..}=message {
+                                    pending_events.push_back(crate::mavlink_actor::MissionEnvelope {request_id:Some(id),event:crate::mavlink_actor::MissionEvent::Fence(json!({"resource":resource,"operation":operation,"type":"operation_error","error":"飞控连接已断开，排队操作已取消，请重新发起"}))});
+                                }
+                            }
+                            actor_rx=Some(rx);
+                        },
+                        other=>{log::error!("Actor 无法恢复: {other:?}");break;}
+                    }
+                    drop(vehicle);
+                    thread::sleep(Duration::from_secs(1));
+                    i=0;
                 }
                 Err(e) => {
                     diag_for_supervisor.note_fc_error(e.to_string());
@@ -167,7 +182,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let client_clone = client.clone();
     // 只订阅当前设备的命令，避免误执行其他设备的命令
-    client_clone.subscribe(&state.topic_commands, QoS::AtMostOnce).await?;
+    client_clone.subscribe(&state.topic_commands, QoS::AtLeastOnce).await?;
     log::info!("已订阅命令 topic: {}", state.topic_commands);
 
     // 传感器：启动所有已启用（feature 打开）的传感器读取线程。
@@ -210,8 +225,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state_for_mission_publish;
         let mut mission_event_rx = mission_event_rx;
         while let Some(ev) = mission_event_rx.recv().await {
+            let request_id=ev.request_id;
+            let ev=ev.event;
             use crate::mavlink_actor::MissionEvent;
-            let (topic, payload) = match ev {
+            let (topic, mut payload) = match ev {
                 MissionEvent::Fence(v) => {
                     let topic = if v["type"] == "waypoints_complete" { state.topic_waypoints_list.clone() } else { state.topic_waypoints_upload.clone() };
                     (topic, v)
@@ -233,6 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }),
                 ),
                 MissionEvent::DownloadComplete { waypoints } => {
+                    let route_type=if waypoints.iter().any(|p|p.action!="none" || p.speed_m_s.is_some()){"task"}else{"route"};
                     // 完成消息原样返回飞控的全部任务项，不在后端猜测或过滤 0,0。
                     let count = waypoints.len();
                     log::info!("航点下载完成，共 {count} 个");
@@ -243,6 +261,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "count": count,
                             "name": state.mission_name.read().await.clone(),
                             "waypoints": waypoints,
+                            "route_type":route_type,
                         }),
                     )
                 }
@@ -266,19 +285,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     (state.topic_waypoints_upload.clone(), json!({ "type": "clear_complete" }))
                 }
                 // 导航进度：飞控 AUTO 模式跟随航线，这里把当前航点/到达/跑完上报给前端。
-                MissionEvent::CurrentWp { seq } => (
+                MissionEvent::CurrentWp { seq,business_seq } => (
                     state.topic_waypoints_list.clone(),
-                    json!({ "type": "current_wp", "seq": seq }),
+                    json!({ "type": "current_wp", "seq": seq,"business_seq":business_seq }),
                 ),
-                MissionEvent::ArrivedAtWp { seq } => {
+                MissionEvent::ArrivedAtWp { seq,business_seq } => {
                     log::info!("到达航点 seq={seq}");
-                    (state.topic_waypoints_list.clone(), json!({ "type": "waypoint_reached", "seq": seq }))
+                    (state.topic_waypoints_list.clone(), json!({ "type": "waypoint_reached", "seq": seq,"business_seq":business_seq }))
                 }
                 MissionEvent::WpCompleted => {
                     log::info!("航线跑完（到达最后一个航点）");
                     (state.topic_waypoints_list.clone(), json!({ "type": "wp_completed" }))
                 }
             };
+            if let Some(id)=request_id {payload["request_id"]=json!(id);}
             if let Err(e) = client_for_mission_publish
                 .publish(topic, QoS::AtLeastOnce, false, serde_json::to_vec(&payload).unwrap_or_default())
                 .await
@@ -290,7 +310,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let publish_task = task::spawn(async move {
         let state = state_for_publish;
-        while let Some((header, msg)) = mavlink_rx.recv().await {
+        while let Some((header, msg, received_at)) = mavlink_rx.recv().await {
             // 横切逻辑：无论消息最终发往哪个 topic，先更新轨迹上传缓存。
             // 与路由解耦，避免新增消息类型时忘记同步缓存（历史上 armed 不更新就是这么来的）。
             #[cfg(feature = "trace-upload")]
@@ -298,6 +318,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 update_telemetry_cache(cache, &msg).await;
             }
 
+            if !matches!(msg,MavMessage::STATUSTEXT(_)) && (!state.mqtt_connected.load(std::sync::atomic::Ordering::Relaxed) || received_at.elapsed()>Duration::from_millis(500)) {
+                state.telemetry_dropped.fetch_add(1,std::sync::atomic::Ordering::Relaxed);continue;
+            }
             // MISSION_* 由 MavlinkActor 独占处理（协议状态机的唯一真相源），
             // 结果通过 MissionEvent 通道交给 mission_publish_task 转 MQTT；
             // 这里只忽略，避免重复状态导致前后端不一致。
@@ -337,7 +360,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         log::warn!("MQTT 发布任务结束");
     });
-    let mavlink_actor_tx_clone = mavlink_actor_tx.clone();
     let mut retry_count: u32 = 0; // 重试计数器（u32 便于用 saturating_sub）
     // 退避截止时刻：None 表示可以立即 poll；退避期间不 poll eventloop，
     // 让出 CPU 给信号处理，避免原来的内联 sleep 把 select 卡住（最长 60s）。
@@ -427,75 +449,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         // 任意后缀 topic（例如自定义扩展）被误当作命令执行。
                         let topic_str = String::from_utf8_lossy(&publish.topic).to_string();
                         if topic_str == state.topic_commands {
-                            // 2. 尝试解析 payload 为 JSON
-                            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&publish.payload) {
-                                if v["resource"] == "fence" {
-                                    if let Err(e) = mavlink_actor_tx.send(MavlinkActorMessage::FenceCommand(v)).await { log::error!("围栏命令失败: {e}"); }
-                                    continue;
-                                }
-                            }
-                            match serde_json::from_slice::<Payload>(&publish.payload) {
-                                Ok(payload) => {
-                                    match payload {
-                                        Payload::GetList => {
-                                            log::info!("收到 get_list 请求");
-                                            if let Err(e) = mavlink_actor_tx_clone
-                                            .send(MavlinkActorMessage::RequestWaypointList)
-                                            .await
-                                            {
-                                                log::error!("发送航点列表请求给 Actor 失败: {}", e);
-                                            }
-                                        }
-                                        Payload::Arm { arm } => {
-                                            // 处理机臂控制请求
-                                            log::info!("收到 arm 请求: {}", arm);
-                                            if let Err(e) = mavlink_actor_tx_clone.send(MavlinkActorMessage::ArmDisarm { arm }).await {
-                                                log::error!("发送加解锁控制命令失败: {}", e);
-                                            }
-                                        }
-                                        Payload::SetMode { mode } => {
-                                            // 处理设置飞行模式请求
-                                            log::info!("收到 set_mode 请求: {}", mode);
-                                            if let Err(e) = mavlink_actor_tx.send(MavlinkActorMessage::SetMode { mode }).await {
-                                                log::error!("发送设置飞行模式命令失败: {}", e);
-                                            }
-                                        }
-                                        Payload::SetList { data, name } => {
-                                            // 处理设置航点列表请求
-                                            log::info!("收到 set_list 请求，共 {} 个航点", data.len());
-                                            *state.mission_name.write().await = name.unwrap_or_default();
-                                            // 任务进行/拒绝/完成状态由 MavlinkActor 独占，这里只转发请求。
-                                            if let Err(e) = mavlink_actor_tx.send(MavlinkActorMessage::SetWaypointList { waypoints: data }).await {
-                                                log::error!("发送设置航点列表命令失败: {}", e);
-                                            }
-                                        }
-                                        Payload::ClearList => {
-                                            log::info!("收到 clear_list 请求");
-                                            if let Err(e) = mavlink_actor_tx.send(MavlinkActorMessage::ClearWaypointList).await {
-                                                log::error!("发送清除航点命令失败: {}", e);
-                                            }
-                                        }
-                                        Payload::Goto { lat, lon, alt } => {
-                                            log::info!("收到 goto 请求: lat={lat} lon={lon} alt={alt}");
-                                            if let Err(e) = mavlink_actor_tx.send(MavlinkActorMessage::Goto { lat, lon, alt }).await {
-                                                log::error!("发送指点航行命令失败: {}", e);
-                                            }
-                                        }
-                                        Payload::GetStatus => {
-                                            // 按需查询：把诊断快照发回 status Topic（低频，不主动推送）。
-                                            log::info!("收到 get_status 查询");
-                                            let snap = diag.snapshot(&state.boat_id, &state.boot_id);
-                                            if let Err(e) = client
-                                                .publish(state.topic_status.clone(), QoS::AtLeastOnce, false, serde_json::to_vec(&snap).unwrap_or_default())
-                                                .await
-                                            {
-                                                log::error!("发布诊断状态失败: {}", e);
-                                            }
-                                        }
+                            if publish.payload.len()>128*1024 {log::warn!("命令体超过 128KiB，已拒绝");continue;}
+                            // 一条 MQTT 命令原子进入 Actor，避免 request_id 与命令错配。
+                            if publish.retain {log::warn!("拒绝执行 retained 控制命令");continue;}
+                            let raw:serde_json::Value=match serde_json::from_slice(&publish.payload){Ok(v)=>v,Err(e)=>{log::warn!("命令 JSON 非法: {e}");continue;}};
+                            let operation=raw["type"].as_str().unwrap_or("").to_string();
+                            let resource=raw["resource"].as_str().unwrap_or(if matches!(operation.as_str(),"arm"|"set_mode"|"goto"){"control"}else{"mission"}).to_string();
+                            let request_id=raw["request_id"].as_str().filter(|v|!v.is_empty() && v.len()<=80).map(str::to_string);
+                            let command=if resource=="fence" {Some(MavlinkActorMessage::FenceCommand(raw.clone()))}else {
+                                match serde_json::from_value::<Payload>(raw) {
+                                    Ok(Payload::GetList)=>Some(MavlinkActorMessage::RequestWaypointList),
+                                    Ok(Payload::CancelOperation)=>Some(MavlinkActorMessage::CancelOperation),
+                                    Ok(Payload::Arm{arm})=>Some(MavlinkActorMessage::ArmDisarm{arm}),
+                                    Ok(Payload::SetMode{mode})=>Some(MavlinkActorMessage::SetMode{mode}),
+                                    Ok(Payload::SetList{data,name})=>{*state.mission_name.write().await=name.unwrap_or_default();Some(MavlinkActorMessage::SetWaypointList{waypoints:data})},
+                                    Ok(Payload::ClearList)=>Some(MavlinkActorMessage::ClearWaypointList),
+                                    Ok(Payload::Goto{lat,lon,alt})=>Some(MavlinkActorMessage::Goto{lat,lon,alt}),
+                                    Ok(Payload::GetStatus)=>{
+                                        let body=json!({"resource":"mission","operation":"get_status","type":"operation_result","success":true,"request_id":request_id,"data":diag.snapshot(&state.boat_id,&state.boot_id),"telemetry_dropped":state.telemetry_dropped.load(std::sync::atomic::Ordering::Relaxed)});
+                                        let _=client.try_publish(state.topic_status.clone(),QoS::AtLeastOnce,false,serde_json::to_vec(&body).unwrap());None
+                                    },
+                                    Err(e)=>{
+                                        let body=json!({"resource":resource,"operation":operation,"type":"operation_error","request_id":request_id,"error":format!("命令参数非法: {e}")});
+                                        let _=client.try_publish(state.topic_waypoints_upload.clone(),QoS::AtLeastOnce,false,serde_json::to_vec(&body).unwrap());None
                                     }
                                 }
-                                Err(e) => {
-                                    log::warn!("解析 payload 失败: {}，原始数据: {:?}", e, publish.payload);
+                            };
+                            if let Some(command)=command {
+                                if !state.mavlink_healthy(){
+                                    let body=json!({"resource":resource,"operation":operation,"type":"operation_error","request_id":request_id,"error":"飞控未连接，命令未执行，请连接恢复后重试"});
+                                    let _=client.try_publish(state.topic_waypoints_upload.clone(),QoS::AtLeastOnce,false,serde_json::to_vec(&body).unwrap());continue;
+                                }
+                                let command=if let Some(id)=request_id.clone(){MavlinkActorMessage::Request{id,resource:resource.clone(),operation:operation.clone(),command:Box::new(command)}}else{command};
+                                if let Err(e)=mavlink_actor_tx.try_send(command){
+                                    let body=json!({"resource":resource,"operation":operation,"type":"operation_error","request_id":request_id,"error":format!("设备命令队列不可用: {e}")});
+                                    let _=client.try_publish(state.topic_waypoints_upload.clone(),QoS::AtLeastOnce,false,serde_json::to_vec(&body).unwrap());
                                 }
                             }
                         }
@@ -503,12 +491,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
 
                      Ok(Event::Incoming(Packet::ConnAck(ack))) => {
+                        state.mqtt_connected.store(true,std::sync::atomic::Ordering::Relaxed);
                         if ack.session_present {
                             log::info!("MQTT 重连成功，会话继续");
                         } else {
                             log::info!("MQTT 连接成功，新会话开始");
                             // 如果 session 丢失，需要重新订阅主题
-                            if let Err(e) = client.subscribe(&state.topic_commands, QoS::AtMostOnce).await {
+                            if let Err(e) = client.subscribe(&state.topic_commands, QoS::AtLeastOnce).await {
                                 log::error!("重新订阅失败: {}", e);
                             }
                         }
@@ -547,6 +536,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
 
                     Err(e) => {
+                        state.mqtt_connected.store(false,std::sync::atomic::Ordering::Relaxed);
                         // 记录错误并无限重试，使用指数退避避免占用过多资源。
                         // 嵌入式环境不允许 MQTT 断线把整个服务带死；飞控遥测不能丢。
                         retry_count += 1;
@@ -605,14 +595,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// 从飞控接收消息并发送到通道
 fn mavlink_receiver_thread(
     conn: &Arc<Box<dyn MavConnection<MavMessage> + Send + Sync>>,
-    tx: mpsc::Sender<(MavHeader, MavMessage)>,
+    tx: mpsc::Sender<(MavHeader, MavMessage,std::time::Instant)>,
     actor_tx: mpsc::Sender<MavlinkActorMessage>,
     state: Arc<DeviceState>,
 ) -> Result<()> {
     let mut last_heartbeat = std::time::Instant::now();
-    if let Err(e) = conn.send_default(&request_parameters()) {
-        log::error!("发送参数请求失败: {:?}", e);
-    }
+    let mut last_received=std::time::Instant::now();
+    let mut last_forwarded=std::collections::HashMap::<u32,std::time::Instant>::new();
+    // 按需读取参数，启动时不再全量拉取参数表。
     // 请求数据流：逐条发送 SET_MESSAGE_INTERVAL 命令，中间留点间隔避免瞬间挤爆串口。
     // send_default 返回 TimedOut 不代表飞控拒绝，只代表本机没收到 ACK；降为 warn，避免误导。
     let streams = request_streams();
@@ -631,6 +621,7 @@ fn mavlink_receiver_thread(
     log::info!("数据流订阅发送完成：成功 {} 条，未确认 {} 条", sent_ok, sent_warn);
 
     loop {
+        if last_received.elapsed()>Duration::from_secs(15){anyhow::bail!("飞控数据静默，重新建立连接");}
         // 1. 定期发送心跳
         if last_heartbeat.elapsed() >= Duration::from_secs(1) {
             if let Err(e) = conn.send_default(&heartbeat_message()) {
@@ -645,6 +636,8 @@ fn mavlink_receiver_thread(
         // 这里改为非阻塞读一次，读不到数据就主动 sleep 让出 CPU。
         match conn.try_recv() {
             Ok((header, msg)) => {
+                if header.system_id!=u32::from(crate::mavlink_actor::DEFAULT_TARGET_SYSTEM_ID) || header.component_id>1 {continue;}
+                last_received=std::time::Instant::now();
                 state.note_mavlink_message();
 
                 // 按消息类型分流：Actor 只关心 MISSION_*（协议状态机 + 导航跟踪），
@@ -668,19 +661,20 @@ fn mavlink_receiver_thread(
                         | MavMessage::MISSION_ITEM_REACHED(_)
                 );
 
-                // 先给 publish_task 一份（遥测/任务都要发布），is_mission 时再复制给 Actor。
-                if tx.blocking_send((header, msg.clone())).is_err() {
-                    log::warn!("主通道已关闭，退出接收线程");
-                    break;
+                // 协议消息优先，不因 MQTT 遥测队列拥堵阻塞串口读取。
+                if is_mission {
+                    actor_tx.blocking_send(MavlinkActorMessage::MavlinkMessage(Box::new((header,msg.clone()))))?;
                 }
-
-                if is_mission
-                    && let Err(e) = actor_tx
-                        .blocking_send(MavlinkActorMessage::MavlinkMessage(Box::new((header, msg))))
-                {
-                        log::error!("发送给 Actor 失败: {e}");
-                        break;
-                    }
+                let id=msg.message_id();
+                let high_priority=matches!(msg,MavMessage::STATUSTEXT(_));
+                let interval=Duration::from_millis(match id {30=>200,33=>250,0=>1000,_=>500});
+                if !high_priority && last_forwarded.get(&id).is_some_and(|last|last.elapsed()<interval){continue;}
+                last_forwarded.insert(id,std::time::Instant::now());
+                match tx.try_send((header,msg,std::time::Instant::now())) {
+                    Ok(())=>{},
+                    Err(tokio::sync::mpsc::error::TrySendError::Full(_))=>{state.telemetry_dropped.fetch_add(1,std::sync::atomic::Ordering::Relaxed);},
+                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_))=>break,
+                }
             }
             Err(MessageReadError::Io(e))
                 if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
@@ -691,6 +685,7 @@ fn mavlink_receiver_thread(
             Err(e) => {
                 // 链路健康度由 last_mavlink_ms 的静默时长推导，无需单独置位；
                 // 这里只记录错误，由 15s 阈值自然判定断链。
+                if matches!(&e,MessageReadError::Io(_)){return Err(anyhow::anyhow!("飞控串口 IO 错误: {e:?}"));}
                 log::error!("接收 MAVLink 消息失败: {e:?}");
                 // 短暂休眠后继续，避免疯狂重试
                 thread::sleep(Duration::from_millis(100));

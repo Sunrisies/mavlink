@@ -21,11 +21,24 @@ enum Transfer {
     HomeAck { lat:f64, lon:f64, alt:f32 },
     Home { expected: Option<(f64,f64,f32)> },
 }
-pub struct FenceTransfer { state: Transfer, deadline: Instant }
+pub struct FenceTransfer { state: Transfer, deadline: Instant, retry_message:Option<MavMessage>,retry_at:Instant,retries:u8 }
 impl Default for FenceTransfer {
-    fn default() -> Self { Self { state: Transfer::Idle, deadline: Instant::now() } }
+    fn default() -> Self { Self { state: Transfer::Idle, deadline: Instant::now(),retry_message:None,retry_at:Instant::now(),retries:0 } }
 }
 impl FenceTransfer {
+    pub fn retry_tick(&mut self,conn:&dyn MavConnection<MavMessage>)->Option<Value> {
+        if !self.busy(){self.retry_message=None;return None;}
+        if self.retry_at.elapsed()<Duration::from_millis(1500){return None;}
+        let msg=self.retry_message.clone()?;
+        if self.retries>=3{return Some(self.fail("围栏请求重试耗尽，可重新操作"));}
+        self.retries+=1;self.retry_at=Instant::now();
+        if let Err(e)=conn.send_default(&msg){return Some(self.fail(e));}
+        None
+    }
+    fn request_item(&mut self,conn:&dyn MavConnection<MavMessage>,seq:u16)->anyhow::Result<()> {
+        let msg=MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA {target_system:crate::mavlink_actor::DEFAULT_TARGET_SYSTEM_ID,target_component:crate::mavlink_actor::DEFAULT_TARGET_COMPONENT_ID,seq,mission_type:FENCE});
+        conn.send_default(&msg)?;self.retry_message=Some(msg);self.retry_at=Instant::now();self.retries=0;Ok(())
+    }
     pub fn busy(&self) -> bool { !matches!(self.state, Transfer::Idle) }
     fn event(kind: &str, extra: Value) -> Value {
         let mut v = json!({"resource":"fence", "type":kind});
@@ -89,6 +102,7 @@ impl FenceTransfer {
         };
         self.deadline = Instant::now() + Duration::from_secs(10);
         if let Err(e) = conn.send_default(&msg) { self.state = Transfer::Idle; return Err(e.into()); }
+        self.retry_message=if matches!(msg,MavMessage::MISSION_COUNT(_)|MavMessage::MISSION_REQUEST_LIST(_)){Some(msg)}else{None};self.retry_at=Instant::now();self.retries=0;
         if matches!(self.state,Transfer::Action{expected:Some(_)}) {
             conn.send_default(&action_request())?;
         }
@@ -169,6 +183,7 @@ impl FenceTransfer {
         #[allow(deprecated)]
         let seq = match msg { MavMessage::MISSION_REQUEST(v) => Some(v.seq), MavMessage::MISSION_REQUEST_INT(v) => Some(v.seq), _ => None };
         if let (Some(seq), Transfer::Upload {items,sent}) = (seq, &mut self.state) {
+            self.retry_message=None;
             let item = items.get(seq as usize).ok_or_else(|| anyhow::anyhow!("围栏请求序号越界"))?;
             conn.send_default(&MavMessage::MISSION_ITEM_INT(item.clone()))?;
             sent[seq as usize]=true;
@@ -189,14 +204,15 @@ impl FenceTransfer {
                 return Ok(Some(Self::event(kind, json!({}))));
             }
             MavMessage::MISSION_COUNT(c) if matches!(self.state, Transfer::Count) => {
+                anyhow::ensure!(c.count<=500,"当前工具最多读取 500 个围栏顶点");
                 self.state = Transfer::Download { count:c.count, items:Vec::new() };
-                if c.count > 0 { request(conn, 0)?; return Ok(None); }
+                if c.count > 0 { self.request_item(conn, 0)?; return Ok(None); }
             }
             MavMessage::MISSION_ITEM_INT(it) => {
                 if let Transfer::Download { count, items } = &mut self.state {
                     if it.seq as usize != items.len() { return Ok(None); }
                     items.push(it.clone());
-                    if items.len() < *count as usize { request(conn, items.len() as u16)?; return Ok(None); }
+                    if items.len() < *count as usize { let next=items.len() as u16;self.request_item(conn, next)?; return Ok(None); }
                 } else { return Ok(None); }
             }
             _ => return Ok(None),
@@ -210,6 +226,7 @@ impl FenceTransfer {
     }
     pub fn fail(&mut self, error: impl std::fmt::Display) -> Value {
         self.state = Transfer::Idle;
+        self.retry_message=None;
         Self::event("upload_error", json!({"error":error.to_string()}))
     }
 }
@@ -219,10 +236,8 @@ fn home_request()->MavMessage {
 fn action_request()->MavMessage {
     MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA {target_system:crate::mavlink_actor::DEFAULT_TARGET_SYSTEM_ID,target_component:crate::mavlink_actor::DEFAULT_TARGET_COMPONENT_ID,param_id:mavlink::types::CharArray::from("FENCE_ACTION"),param_index:-1})
 }
-fn request(conn: &dyn MavConnection<MavMessage>, seq:u16) -> anyhow::Result<()> {
-    conn.send_default(&MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA {target_system:crate::mavlink_actor::DEFAULT_TARGET_SYSTEM_ID,target_component:crate::mavlink_actor::DEFAULT_TARGET_COMPONENT_ID,seq,mission_type:FENCE}))?; Ok(())
-}
 fn encode(polygons: &[Polygon]) -> anyhow::Result<Vec<MISSION_ITEM_INT_DATA>> {
+    anyhow::ensure!(polygons.len()<=32 && polygons.iter().map(|p|p.vertices.len()).sum::<usize>()<=500,"最多 32 个区域、合计 500 个围栏顶点");
     let mut items = Vec::new();
     for p in polygons {
         anyhow::ensure!(p.shape == "polygon" && (p.rule == "inclusion" || p.rule == "exclusion"), "仅支持允许/禁止多边形");
@@ -291,6 +306,13 @@ mod tests {
     fn timeout_releases_transfer() {
         let mut f=FenceTransfer::default(); f.state=Transfer::Count; f.deadline=Instant::now()-Duration::from_secs(1);
         assert_eq!(f.tick().unwrap()["resource"],"fence"); assert!(!f.busy());
+    }
+    #[test]
+    fn fence_read_retries_are_bounded() {
+        let conn=mavlink::connect::<MavMessage>("udpout:127.0.0.1:14599").unwrap();
+        let mut f=FenceTransfer::default();f.command(&conn,json!({"type":"get_list"})).unwrap();
+        for _ in 0..3 {f.retry_at=Instant::now()-Duration::from_secs(2);assert!(f.retry_tick(&conn).is_none());}
+        f.retry_at=Instant::now()-Duration::from_secs(2);assert_eq!(f.retry_tick(&conn).unwrap()["type"],"upload_error");assert!(!f.busy());
     }
     #[test]
     fn action_readback_checks_value_and_source() {

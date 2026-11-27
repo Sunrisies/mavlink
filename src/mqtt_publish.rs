@@ -235,22 +235,23 @@ pub async fn send_mqtt_data(
         log::error!("序列化 JSON 失败: {e}");
         "{}".to_string()
     });
-    if let Err(e) = client
+    let qos=if msg.message_name()=="STATUSTEXT" {QoS::AtLeastOnce}else{QoS::AtMostOnce};
+    let result=tokio::time::timeout(Duration::from_millis(200),client
         .publish(
             topic.to_string(),
-            QoS::AtLeastOnce,
+            qos,
             false,
             payload_str.into_bytes(),
         )
-        .await
-    {
+        ).await;
+    if !matches!(result,Ok(Ok(()))) {
         // 断线/队列满时发布会失败。逐条 error 会刷屏，这里改为计数 + 限频日志：
         // 每丢 100 条报一次，并报出总量，便于事后统计丢失规模。
         let dropped = MQTT_PUBLISH_DROPPED.fetch_add(1, Ordering::Relaxed) + 1;
         if dropped == 1 || dropped.is_multiple_of(100) {
-            log::error!("MQTT 发布失败（累计丢弃 {dropped} 条）: {e}");
+            log::warn!("MQTT 遥测发布失败或排队超时（累计丢弃 {dropped} 条）");
         } else {
-            log::debug!("MQTT 发布失败: {e}");
+            log::debug!("MQTT 遥测发布失败或排队超时");
         }
     } else {
         // log::info!("已发布消息: {}", msg.message_name());
@@ -274,6 +275,7 @@ pub fn setup_mqtt(
         "mqtt_connected": false,
     });
     let mut mqtt_opts = MqttOptions::new(client_id, config.mqtt_host.clone(), config.mqtt_port);
+    if config.mqtt_tls {mqtt_opts.set_transport(rumqttc::Transport::tls_with_default_config());}
     mqtt_opts.set_keep_alive(Duration::from_secs(config.mqtt_keep_alive_secs));
     // 认证：配置了用户名则带凭据连接，否则匿名。生产环境必须配置，
     // 否则任何能连到 broker 的客户端都能向本设备发布解锁/航行等控制命令。

@@ -3,7 +3,7 @@
 //! Topic 在启动时由 BoatID（eth0 MAC）确定后不再变化，因此用普通 String，
 //! 不再包 RwLock；只有运行期真正会变的字段才用原子量/RwLock。
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64,AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
@@ -22,6 +22,8 @@ pub struct DeviceState {
     pub topic_commands: String,
     // 运行期状态
     pub last_mavlink_ms: AtomicU64,
+    pub telemetry_dropped:AtomicU64,
+    pub mqtt_connected:AtomicBool,
     pub mission_name: RwLock<String>,
 }
 
@@ -43,6 +45,8 @@ impl DeviceState {
             topic_waypoints_upload: format!("{prefix}/waypoints/upload"),
             topic_commands: format!("{prefix}/commands"),
             last_mavlink_ms: AtomicU64::new(0),
+            telemetry_dropped:AtomicU64::new(0),
+            mqtt_connected:AtomicBool::new(false),
             mission_name: RwLock::new(String::new()),
             boat_id,
             boot_id,

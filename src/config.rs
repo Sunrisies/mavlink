@@ -13,6 +13,7 @@ pub struct AppConfig {
     pub web_port: u16,
     pub mqtt_host: String,
     pub mqtt_port: u16,
+    pub mqtt_tls:bool,
     pub mqtt_keep_alive_secs: u64,
     pub mqtt_max_packet_size: u32,
     pub watchdog_exit_secs: u64,
@@ -48,12 +49,14 @@ fn str_or(key: &str, default: &str) -> String {
 
 impl AppConfig {
     pub fn load() -> Result<Self, String> {
+        let mqtt_tls=parse_or("MQTT_TLS",false)?;
         let cfg = Self {
             conn_str: str_or("MAVLINK_CONN_STR", "udpin:127.0.0.1:23445"),
             web_host: str_or("WEB_HOST", "0.0.0.0"),
             web_port: parse_or("WEB_PORT", 8080)?,
             mqtt_host: str_or("MQTT_HOST", "mqtt.example.com"),
-            mqtt_port: parse_or("MQTT_PORT", 1883)?,
+            mqtt_port: parse_or("MQTT_PORT", if mqtt_tls {8883}else{1883})?,
+            mqtt_tls,
             mqtt_keep_alive_secs: parse_or("MQTT_KEEP_ALIVE", 5)?,
             mqtt_max_packet_size: parse_or("MQTT_MAX_PACKET_SIZE", 10 * 1024 * 1024u32)?,
             // 默认 60s：MAVLink 静默超过 60s 即退出，交 systemd 重启（串口重试可恢复）。
